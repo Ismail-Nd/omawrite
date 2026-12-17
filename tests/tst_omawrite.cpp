@@ -547,6 +547,74 @@ private slots:
         QVERIFY(writer.change("---\na:\n  b: 1\n---\n", "a", "", {}, {}).contains("error"));
     }
 
+    void editsPropertyChipsAsOneUndoableChange() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Garden.md");
+        const QByteArray raw = "---\nstatus: 'Draft'  # retain\ntags: [spring, plants]\n"
+                               "goal: 1500\ndue: 2027-05-01\ndone: false\n---\n# Garden\n";
+        writeFile(path, raw);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        const auto text = [editor] { return editor->property("text").toString().toUtf8(); };
+        const int start = raw.indexOf("# Garden");
+        auto *pane = notes.pane();
+        QTRY_COMPARE(pane->property("bodyStart").toInt(), start);
+        QTRY_VERIFY(editor->property("cursorPosition").toInt() >= start);
+        const auto chip = [pane](QString key) { return findInWindow<QQuickItem *>(pane, "propertyChip-" + key); };
+        QTRY_VERIFY(chip("status") && chip("status")->width() > 0);
+        QVERIFY(chip("tags") && chip("due") && chip("goal") && chip("done"));
+        QCOMPARE(chip("done")->property("valueText").toString(), QString("–"));
+        QTest::keyClick(notes.window, Qt::Key_Home, Qt::ControlModifier);
+        QCOMPARE(editor->property("cursorPosition").toInt(), start);
+        QTest::keyClick(notes.window, Qt::Key_Backspace);
+        QCOMPARE(text(), raw);
+        QTest::keyClick(notes.window, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(editor->property("selectionStart").toInt(), start);
+        editor->setProperty("cursorPosition", start);
+        const auto click = [&notes](QQuickItem *item) {
+            QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        click(chip("status"));
+        auto *value = findInWindow<QQuickItem *>(notes.window, "propertyValue");
+        QVERIFY(value);
+        QTRY_VERIFY(value->hasActiveFocus());
+        QCOMPARE(value->property("text").toString(), "Draft");
+        value->setProperty("text", "Published");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        const auto published = QByteArray(raw).replace("Draft", "Published");
+        QTRY_COMPARE(text(), published);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QTRY_COMPARE(chip("status")->property("valueText").toString(), "Published");
+        QTest::keyClick(notes.window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(readFile(path), published);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(text(), raw);
+        QTRY_COMPARE(chip("status")->property("valueText").toString(), "Draft");
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(text(), published);
+        notes.window->setProperty("viewMode", "source");
+        QTRY_VERIFY(!chip("status")->isVisible());
+        editor->setProperty("cursorPosition", 1);
+        QCOMPARE(editor->property("cursorPosition").toInt(), 1);
+        notes.window->setProperty("viewMode", "live");
+        QTRY_COMPARE(editor->property("cursorPosition").toInt(), published.indexOf("# Garden"));
+        click(chip("tags"));
+        QTRY_VERIFY(value->hasActiveFocus());
+        value->setProperty("text", "seeds");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QByteArray(published).replace("plants]", "plants, seeds]"));
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(text(), published);
+        notes.window->setProperty("viewMode", "read");
+        auto *reader = findInWindow<QQuickItem *>(pane, "readView");
+        QVERIFY(reader);
+        QTRY_VERIFY(findInWindow<QQuickItem *>(reader, "propertyChip-status"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void resolvesLinksLikeObsidian() {
         QTemporaryDir dir;
         for (const auto &folder : {"a", "b/deep", "c"})
