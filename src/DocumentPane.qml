@@ -1357,7 +1357,12 @@ Item {
                     if (!readOnly) backend.replaceRange(start, end, replacement);
                 }
 
+                // A note may end exactly at the closing delimiter. Insert its
+                // missing line break together with the first body text.
+                readonly property bool needsBodyBreak: win.bodyStart > 0 && length === win.bodyStart
+                                                       && !yaml.header.endsWith("\n")
                 function replaceSelectionWith(replacement) {
+                    if (needsBodyBreak && !replacement.startsWith("\n")) replacement = "\n" + replacement;
                     EditorMutations.replaceRange(editor, selectionStart, selectionEnd, replacement);
                 }
 
@@ -1636,6 +1641,11 @@ Item {
                         return;
                     }
                     if (readOnly) return;
+                    if (needsBodyBreak && event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                        replaceSelectionWith(event.text);
+                        event.accepted = true;
+                        return;
+                    }
                     if (win.bodyStart && event.key === Qt.Key_Backspace && cursorPosition <= win.bodyStart
                             && selectionStart === selectionEnd) {
                         event.accepted = true;

@@ -543,6 +543,10 @@ private slots:
         QCOMPARE(apply(block, "list", "list", "list", QStringList{"other", "dog", "3"}),
                  QString(block).replace("'cat'", "'other'").replace("  - dog", "  - dog\n  - '3'"));
         QCOMPARE(apply(block, "list", ""), "---\n# keep\n # kitty\n  # separator\n\nnext: 2\n---\n");
+        const QString dated = "---\ndue: '2026-05-02' # keep\nitems: [001,yes,  x]\n---";
+        QCOMPARE(apply(dated, "due", "due", "date", "2026-05-03"), QString(dated).replace("02'", "03'"));
+        QCOMPARE(apply(dated, "items", "items", "list", QStringList{"001", "yes", "new"}),
+                 QString(dated).replace("  x]", "  new]"));
         QVERIFY(writer.change(raw, "goal", "status", "number", 3).contains("error"));
         QVERIFY(writer.change(raw, "", "new", "date", "2027-02-29").contains("error"));
         QVERIFY(writer.change(raw, "", "new", "number", "12x").contains("error"));
@@ -628,6 +632,23 @@ private slots:
         auto *reader = findInWindow<QQuickItem *>(pane, "readView");
         QVERIFY(reader);
         QTRY_VERIFY(findInWindow<QQuickItem *>(reader, "propertyChip-status"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void startsTheBodyAfterAClosingDelimiterAtEof() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Empty.md");
+        const QByteArray header = "---\nstatus: Draft\n---";
+        writeFile(path, header);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(editor->property("cursorPosition").toInt(), header.size());
+        QTest::keyClick(notes.window, Qt::Key_A);
+        QTRY_COMPARE(editor->property("text").toString().toUtf8(), header + "\na");
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(editor->property("text").toString().toUtf8(), header);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

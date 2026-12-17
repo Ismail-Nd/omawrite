@@ -79,7 +79,14 @@ QString updatedLine(const Line &line, QString prefix, const QString &scalar) {
     return prefix + scalar + line.after;
 }
 
-QString flowList(const QStringList &items, const QString &old) {
+// Adding one item must not change the spelling or escaping of its neighbours.
+QString listItem(const QString &value, const QString &token, const QStringList &original, int i) {
+    if (!token.isEmpty() && i < original.size() && original.at(i) == value)
+        return token;
+    return quoted(value, token);
+}
+
+QString flowList(const QStringList &items, const QString &old, const QStringList &original) {
     const QString inner = old.startsWith('[') && old.endsWith(']') ? old.mid(1, old.size() - 2) : QString();
     QString result = "[";
     int pos = 0;
@@ -90,7 +97,7 @@ QString flowList(const QStringList &items, const QString &old) {
         const QString previous = token.trimmed();
         const int left = token.indexOf(previous);
         if (i && token.isEmpty()) result += ' ';
-        result += token.left(left) + quoted(items.at(i), previous) + token.mid(left + previous.size());
+        result += token.left(left) + listItem(items.at(i), previous, original, i) + token.mid(left + previous.size());
         pos = end + 1;
     }
     return result + "]";
@@ -106,7 +113,8 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
     if ((adding && deleting) || newKey != newKey.trimmed() || newKey.contains(QRegularExpression("[\\r\\n]")))
         return failure(tr("Enter a property name"));
     const int bom = text.startsWith(QChar::ByteOrderMark) ? 1 : 0;
-    const QString eol = text.indexOf('\n') > 0 && text.at(text.indexOf('\n') - 1) == '\r' ? "\r\n" : "\n";
+    const int newline = text.indexOf('\n');
+    const QString eol = newline > 0 && text.at(newline - 1) == '\r' ? "\r\n" : "\n";
     const bool opens = text.mid(bom, 3 + eol.size()) == "---" + eol;
     const auto end = opens ? closer.match(text, bom + 3) : QRegularExpressionMatch();
     const bool header = end.hasMatch();
@@ -154,13 +162,15 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
             if (!match.hasMatch() || !key.scalar.isEmpty())
                 return failure(tr("Edit this property in Source mode"));
             const auto entry = lineAt(text, row.start, match.capturedEnd());
-            if (complex.match(entry.scalar).hasMatch() || entry.scalar.contains(": "))
+            const bool plain = !entry.scalar.startsWith('"') && !entry.scalar.startsWith('\'');
+            if (complex.match(entry.scalar).hasMatch() || (plain && entry.scalar.contains(": ")))
                 return failure(tr("Edit this property in Source mode"));
             lines.append(entry);
         }
     }
 
     QString scalar = value.toString();
+    const auto original = target ? target->value.toStringList() : QStringList();
     QStringList items;
     if (!deleting) {
         bool ok = true;
@@ -169,7 +179,7 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
             if (type == "tags")
                 for (auto &tag : items)
                     if (tag.startsWith('#')) tag.remove(0, 1);
-            scalar = lines.isEmpty() || items.isEmpty() ? flowList(items, key.scalar) : QString();
+            scalar = lines.isEmpty() || items.isEmpty() ? flowList(items, key.scalar, original) : QString();
         } else if (type == "text") {
             scalar = quoted(scalar, key.scalar);
         } else if (type == "checkbox") {
@@ -182,6 +192,8 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
         } else if (type == "datetime") {
             ok = scalar.contains('T') && QDateTime::fromString(scalar, Qt::ISODate).isValid();
         } else ok = false;
+        if ((type == "date" || type == "datetime") && (key.scalar.startsWith('"') || key.scalar.startsWith('\'')))
+            scalar = quoted(scalar, key.scalar);
         if (!ok || scalar.contains('\r')) return failure(tr("Invalid property value"));
     }
     if (adding) {
@@ -200,7 +212,7 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
         const auto &line = lines.at(i);
         result += text.mid(stop, line.start - stop);
         if (i < items.size() && !deleting) {
-            result += updatedLine(line, line.before, quoted(items.at(i), line.scalar));
+            result += updatedLine(line, line.before, listItem(items.at(i), line.scalar, original, i));
             stop = line.end;
         } else {
             result += removeLine(line);
@@ -234,7 +246,10 @@ void FrontmatterWriter::attach(QQuickTextDocument *quick) {
     }
     m_doc = quick->textDocument();
     connect(m_doc, &QTextDocument::contentsChange, this, [this](int start, int, int) {
-        if (m_header.isEmpty() || start <= m_header.size()) updateHeader();
+        // A body edit cannot change a closed header. For an unfinished
+        // block we still watch for a newly typed closing delimiter.
+        if (start <= m_header.size() || (m_header.isEmpty() && m_doc->firstBlock().length() == 4))
+            updateHeader();
     });
     connect(m_doc->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
             this, &FrontmatterWriter::updateGeometry, Qt::QueuedConnection);
