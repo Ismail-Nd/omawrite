@@ -39,6 +39,7 @@
 #include "noteslibrary.h"
 #include "vaultindex.h"
 #include "graphmodel.h"
+#include "graphlayout.h"
 #include "searchquery.h"
 #include "translator.h"
 #include "markdownhighlighter.h"
@@ -1507,6 +1508,68 @@ private slots:
         QMetaObject::invokeMethod(editor,"undo");
         QCOMPARE(editor->property("text").toString(),QString("a note\nanother line"));
         backend.discardRecovery();
+    }
+
+    void settlesGraphLayoutAndPreservesPins() {
+        GraphData graph;
+        for (int i = 0; i < 48; ++i) {
+            graph.nodes.append({QString::number(i), {}, GraphData::Note, {}, 2});
+            graph.edges.append({i, (i + 1) % 48});
+        }
+        GraphLayout first(13), second(13);
+        first.setGraph(graph);
+        second.setGraph(graph);
+        const auto start = first.positions();
+        int steps = 0;
+        while (first.step()) {
+            QVERIFY(second.step());
+            QCOMPARE(first.positions(), second.positions());
+            QVERIFY(++steps < 200);
+        }
+        QVERIFY(first.settled());
+        QVERIFY(start != first.positions());
+        const auto end = first.positions();
+        first.setGraph(graph);
+        QVERIFY(!first.step());
+        QCOMPARE(first.positions(), end);
+        first.pin("2", {42, 31});
+        QVERIFY(first.step());
+        QCOMPARE(first.positions().at(2), QPointF(42, 31));
+        graph.nodes.prepend({"extra", {}, GraphData::Note, {}});
+        for (auto &e : graph.edges) { ++e.from; ++e.to; }
+        first.setGraph(graph);
+        QVERIFY(first.step());
+        QCOMPARE(first.positions().at(3), QPointF(42, 31));
+    }
+
+    void laysOutFiveThousandNotes() {
+        NoteIndex index;
+        for (int i = 0; i < 5000; ++i) {
+            IndexedNote note;
+            note.path = note.title = QString::number(i);
+            for (int to : {(i + 1) % 5000, (i + 137) % 5000}) {
+                note.metadata.links.append(MarkdownMetadata::Link{});
+                note.resolved.append(QString::number(to));
+            }
+            index.notes.insert(note.path, note);
+        }
+        GraphModel model;
+        QElapsedTimer time;
+        time.start();
+        const auto graph = model.update(index, {});
+        const auto modelMs = time.restart();
+        QCOMPARE(graph.nodes.size(), 5000);
+        QCOMPARE(graph.edges.size(), 10000);
+        GraphLayout layout(29);
+        layout.setGraph(graph);
+        int steps = 0;
+        while (layout.step())
+            QVERIFY(++steps < 200);
+        const auto ms = time.elapsed();
+        for (const auto p : layout.positions())
+            QVERIFY(std::isfinite(p.x()) && std::isfinite(p.y()));
+        qInfo() << "5000 notes, 10000 edges:" << modelMs << "ms model," << steps
+                << "steps in" << ms << "ms," << double(ms) / steps << "ms/step";
     }
 
     void filtersGraphAndUpdatesResolvedEdges() {

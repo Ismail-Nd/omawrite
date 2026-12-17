@@ -57,3 +57,5 @@ HEADERS += ../src/snapshots.h
 SOURCES += ../src/snapshots.cpp
 HEADERS += ../src/graphmodel.h
 SOURCES += ../src/graphmodel.cpp
+HEADERS += ../src/graphlayout.h
+SOURCES += ../src/graphlayout.cpp
