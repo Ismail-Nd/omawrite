@@ -12,11 +12,8 @@ Flow {
     readonly property int chipHeight: ui.s(22)
 
     function anchorFor(key) {
-        for (let i = 0; i < properties.count; ++i) {
-            const chip = properties.itemAt(i);
-            if (chip && chip.modelData.key === key) return chip;
-        }
-        return add;
+        const i = pane.propertyRows.findIndex(row => row.key === key);
+        return i < 0 ? add : properties.itemAt(i) || add;
     }
 
     function display(row) {
