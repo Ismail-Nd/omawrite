@@ -1262,7 +1262,8 @@ Item {
                                             color: win.textColor
                                             verticalAlignment: Text.AlignVCenter
                                             horizontalAlignment: decoration.detail.alignment[index].endsWith(":")
-                                                ? Text.AlignRight : Text.AlignLeft
+                                                ? (decoration.detail.alignment[index].startsWith(":") ? Text.AlignHCenter : Text.AlignRight)
+                                                : Text.AlignLeft
                                             font.family: editor.font.family
                                             font.weight: decoration.detail.header ? Font.DemiBold : Font.Normal
                                             font.pixelSize: Math.round(win.editorFontPixelSize * 0.93)
@@ -1296,6 +1297,7 @@ Item {
                 width: editor.width
             }
 
+            TablePill { id: tablePill; pane: win; viewport: editorFlick }
             SelectionToolbar {
                 id: selectionBar
                 ui: win.ui
@@ -1718,7 +1720,11 @@ Item {
 
                     var returnKey = event.key === Qt.Key_Return || event.key === Qt.Key_Enter;
                     var commandModifier = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier);
-                    if (returnKey && !commandModifier) {
+                    if (!commandModifier && (returnKey || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
+                            && tablePill.run(returnKey ? "enter" : (event.key === Qt.Key_Backtab
+                                || (event.modifiers & Qt.ShiftModifier)) ? "previous" : "next")) {
+                        event.accepted = true;
+                    } else if (returnKey && !commandModifier) {
                         smartReturn(event.modifiers & Qt.ShiftModifier);
                         event.accepted = true;
                     } else if (!commandModifier && event.key === Qt.Key_Backspace

@@ -40,6 +40,7 @@
         <file>ReadView.qml</file>
         <file>HoverPreview.qml</file>
         <file>Lightbox.qml</file>
+        <file>TablePill.qml</file>
         <file alias="DocumentPane.qml">DocumentPane.qml</file>
         <file alias="ShortcutsDialog.qml">ShortcutsDialog.qml</file>
         <file alias="SearchIconButton.qml">SearchIconButton.qml</file>
