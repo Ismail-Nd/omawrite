@@ -8,8 +8,8 @@ Button {
     property string iconName
     property color iconColor: "#666666"
 
-    implicitWidth: 42
-    implicitHeight: 42
+    implicitWidth: 30
+    implicitHeight: 30
     padding: 0
 
     Keys.onReturnPressed: clicked()

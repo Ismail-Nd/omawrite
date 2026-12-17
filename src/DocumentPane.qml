@@ -12,14 +12,51 @@ Item {
     required property var backend
     required property var hostWindow
     property var workspace
+    required property var ui
     property int tabIndex: 0
+    // Focus mode hides the formatting bar and the status bar, leaving the text.
+    property bool chromeHidden: false
+    // Typewriter scrolling keeps the caret's line at the middle of the view.
+    property bool typewriter: false
     signal closeReady()
     onVisibleChanged: if (visible) editor.forceActiveFocus()
+    onTypewriterChanged: if (typewriter) Qt.callLater(editorFlick.ensureCursorVisible)
+
+    function focusEditor() { editor.forceActiveFocus(); }
+    function openFontPicker() { fontPicker.open(); }
+    function showShortcuts() { shortcutsDialog.open(); }
+    function jumpTo(position) {
+        editor.forceActiveFocus();
+        editor.cursorPosition = Math.max(0, Math.min(editor.length, position));
+        // Bring the heading to the upper third rather than the bottom edge.
+        var top = editor.y + editor.cursorRectangle.y;
+        editorFlick.scrollTo(editorFlick.clampContentY(top - editorFlick.height / 3));
+    }
+    // The document's ATX headings, outside code fences, for the inspector when
+    // the backend has no outline of its own.
+    function headings() {
+        var text = editor.getText(0, editor.length);
+        var out = [];
+        let fence = false;
+        let position = 0;
+        let lines = text.split("\n");
+        for (let i = 0; i < lines.length; ++i) {
+            let line = lines[i];
+            if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
+            else if (!fence) {
+                let match = line.match(/^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+                if (match && match[2].length > 0)
+                    out.push({ level: match[1].length, title: match[2], position: position });
+            }
+            position += line.length + 1;
+        }
+        return out;
+    }
 
     readonly property bool darkMode: backend.darkMode
     readonly property color pageColor: backend.themeBackground
     readonly property color textColor: backend.themeForeground
-    readonly property color mutedColor: darkMode ? "#909191" : "#aeb1b5"
+    readonly property color mutedColor: ui.icon
     readonly property color selectionFill: backend.themeSelection
     readonly property color selectionTextColor: backend.themeSelectionForeground
     // The desktop's text size knob (GNOME's text-scaling-factor, which
@@ -28,11 +65,12 @@ Item {
     // text size set with Ctrl+= / Ctrl+- / Ctrl+wheel.
     readonly property real textScale: backend.textScale
     readonly property int editorFontPixelSize: scaledSize(20)
-    readonly property int footerHeight: scaledSize(32)
+    readonly property int footerHeight: chromeHidden ? scaledSize(8) : ui.statusHeight
+    readonly property int toolbarHeight: chromeHidden ? 0 : scaledSize(34)
     // Never wider than the Flickable's viewport, whatever the floor asks for:
     // a tiling compositor can resize the window below its minimum width.
     readonly property int editorWidth: Math.min(
-        Math.round(writerFontMetrics.averageCharacterWidth * 65),
+        Math.round(writerFontMetrics.averageCharacterWidth * 68),
         Math.max(360, width - Math.round(writerFontMetrics.averageCharacterWidth * 20)),
         Math.max(0, width - 48))
     property bool closeConfirmed: false
@@ -252,7 +290,7 @@ Item {
 
     Shortcut {
         enabled: win.visible
-        sequence: "Ctrl+P"
+        sequence: "Ctrl+Alt+P"
         onActivated: backend.printDocument()
     }
 
@@ -332,17 +370,17 @@ Item {
 
     Dialogs.FileDialog {
         id: openFileDialog
-        title: "Open File"
+        title: qsTr("Open File")
         fileMode: Dialogs.FileDialog.OpenFile
-        nameFilters: ["Markdown files (*.md *.markdown)", "All files (*)"]
+        nameFilters: [qsTr("Markdown files (*.md *.markdown)"), qsTr("All files (*)")]
         onAccepted: win.requestOpen(selectedFile)
     }
 
     Dialogs.FileDialog {
         id: saveFileDialog
-        title: "Save File"
+        title: qsTr("Save File")
         fileMode: Dialogs.FileDialog.SaveFile
-        nameFilters: ["Markdown files (*.md *.markdown)", "All files (*)"]
+        nameFilters: [qsTr("Markdown files (*.md *.markdown)"), qsTr("All files (*)")]
         onAccepted: backend.saveAs(selectedFile)
         onRejected: {
             win.awaitingPendingSave = false;
@@ -403,29 +441,38 @@ Item {
         containerHeight: win.height
     }
 
+    // Formatting, quiet until the pointer comes near: icons at 0.3 that rise
+    // to the usual 0.55 while the bar is hovered.
     Row {
         id: formatting
         z: 2
-        spacing: 2
+        spacing: win.scaledSize(2)
+        visible: !win.chromeHidden
         anchors.top: parent.top
+        anchors.topMargin: win.scaledSize(4)
         anchors.horizontalCenter: parent.horizontalCenter
+        opacity: formattingHover.hovered ? 1 : 0.6
+        HoverHandler { id: formattingHover }
         Repeater {
             model: [
-                { icon: "bold", label: "Bold · Ctrl+B" },
-                { icon: "italic", label: "Italic · Ctrl+I" },
-                { icon: "heading1", label: "Heading 1" },
-                { icon: "heading2", label: "Heading 2" },
-                { icon: "list", label: "Bullet list" },
-                { icon: "task", label: "Task list" },
-                { icon: "code", label: "Inline code" },
-                { icon: "link", label: "Link · Ctrl+K" }
+                { icon: "bold", label: qsTr("Bold · Ctrl+B") },
+                { icon: "italic", label: qsTr("Italic · Ctrl+I") },
+                { icon: "heading1", label: qsTr("Heading 1") },
+                { icon: "heading2", label: qsTr("Heading 2") },
+                { icon: "list", label: qsTr("Bullet list") },
+                { icon: "task", label: qsTr("Task list") },
+                { icon: "code", label: qsTr("Inline code") },
+                { icon: "link", label: qsTr("Link · Ctrl+K") }
             ]
             delegate: OutlineIconButton {
                 required property var modelData
                 iconName: modelData.icon
-                iconColor: win.mutedColor
+                iconColor: win.textColor
                 tooltip: modelData.label
-                height: 36
+                radius: win.ui.radiusSmall
+                iconSize: win.ui.iconSize
+                implicitWidth: win.ui.iconButton
+                implicitHeight: win.ui.iconButton
                 onClicked: {
                     if (modelData.icon === "bold") editor.wrapSelection("**");
                     else if (modelData.icon === "italic") editor.wrapSelection("*");
@@ -455,14 +502,16 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 24
             anchors.rightMargin: 24
-            // Inset the scrolling area by the footer strip at both ends, so
-            // scrolled text never runs under the footer buttons, status, or
-            // word count, and stops just as far short of the top edge.
-            anchors.topMargin: win.footerHeight + 36
+            // Inset the scrolling area by the formatting bar above and the
+            // status bar below, so scrolled text never runs under either.
+            anchors.topMargin: win.toolbarHeight + win.scaledSize(6)
             anchors.bottomMargin: win.footerHeight
             clip: true
             contentWidth: width
-            contentHeight: Math.max(height, editor.y + editor.implicitHeight + 220)
+            // Typewriter scrolling needs room to bring the last line up to the
+            // middle, so the page runs on by half the view below the text.
+            contentHeight: Math.max(height, editor.y + editor.implicitHeight
+                                    + (win.typewriter ? Math.round(height / 2) : 220))
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
@@ -668,6 +717,14 @@ Item {
                 var cursorTop = editor.y + editor.cursorRectangle.y;
                 var cursorBottom = cursorTop + editor.cursorRectangle.height;
                 var maxContentY = Math.max(0, contentHeight - height);
+
+                // A selection being made with the mouse scrolls as usual, so
+                // dragging past an edge still reaches the text beyond it.
+                if (win.typewriter && editor.selectionStart === editor.selectionEnd) {
+                    var centered = cursorTop + editor.cursorRectangle.height / 2 - height / 2;
+                    scrollTo(Math.max(0, Math.min(maxContentY, centered)));
+                    return;
+                }
 
                 if (cursorBottom + margin > contentY + height)
                     scrollTo(Math.min(maxContentY, cursorBottom + margin - height));
@@ -1026,7 +1083,7 @@ Item {
                 Text {
                     anchors.left: parent.left
                     anchors.top: parent.top
-                    text: "# Start writing"
+                    text: qsTr("# Start writing")
                     visible: editor.length === 0 && !editor.activeFocus
                     color: win.mutedColor
                     font.family: editor.font.family
@@ -1096,51 +1153,95 @@ Item {
             }
         }
 
-        Row {
-            id: footerStatus
+        // The status bar: a 26 px strip under a hairline. Save, open and the
+        // font on the left with what just happened; the counts on the right.
+        Rectangle {
+            id: statusBar
+            objectName: "statusBar"
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 12
-            anchors.bottomMargin: 10
-            spacing: 12
-            opacity: 0.55
+            height: win.ui.statusHeight
+            visible: !win.chromeHidden
+            color: win.pageColor
+            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: win.ui.hairline }
 
-            FooterIconButton {
-                objectName: "saveButton"
-                iconName: "save"
-                iconColor: win.mutedColor
-                tooltip: "Save"
-                onClicked: backend.save()
-            }
+            Row {
+                id: footerStatus
+                anchors.left: parent.left
+                anchors.leftMargin: win.scaledSize(12)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: win.scaledSize(12)
 
-            FooterIconButton {
-                objectName: "openButton"
-                iconName: "open"
-                iconColor: win.mutedColor
-                tooltip: "Open"
-                onClicked: backend.openDialog()
-            }
+                FooterIconButton {
+                    objectName: "saveButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "save"
+                    iconColor: win.mutedColor
+                    tooltip: qsTr("Save · Ctrl+S")
+                    onClicked: backend.save()
+                }
 
-            FooterIconButton {
-                id: fontButton
-                objectName: "fontButton"
-                iconName: "font"
-                iconColor: win.mutedColor
-                tooltip: "Font"
-                onClicked: fontPicker.opened ? fontPicker.close() : fontPicker.open()
+                FooterIconButton {
+                    objectName: "openButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "open"
+                    iconColor: win.mutedColor
+                    tooltip: qsTr("Open · Ctrl+O")
+                    onClicked: backend.openDialog()
+                }
+
+                FooterIconButton {
+                    id: fontButton
+                    objectName: "fontButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "font"
+                    iconColor: win.mutedColor
+                    tooltip: qsTr("Font")
+                    onClicked: fontPicker.opened ? fontPicker.close() : fontPicker.open()
+                }
+
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: backend.status
+                    color: win.ui.muted
+                    font.family: win.ui.uiFont
+                    font.pixelSize: win.ui.caption
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, Math.max(0, statusBar.width - footerCounts.width - win.scaledSize(140)))
+                    textFormat: Text.PlainText
+                }
             }
 
             Label {
-                text: backend.status
-                color: win.mutedColor
-                font.family: "IBM Plex Mono"
-                font.pixelSize: win.scaledSize(11)
-                visible: text !== ""
-                elide: Text.ElideRight
-                width: Math.min(360, win.width / 3)
-                height: win.scaledSize(16)
-                verticalAlignment: Text.AlignVCenter
+                id: footerCounts
+                objectName: "wordCountLabel"
+                anchors.right: parent.right
+                anchors.rightMargin: win.scaledSize(12)
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property int minutes: backend.readingMinutes !== undefined
+                    ? backend.readingMinutes : Math.ceil(backend.wordCount / 200)
+                text: (win.typewriter ? qsTr("Typewriter") + "  ·  " : "")
+                    + qsTr("%Ln words", "", backend.wordCount)
+                    + (backend.wordCount > 0 ? "  ·  " + qsTr("%Ln min read", "", Math.max(1, minutes)) : "")
+                color: win.ui.muted
+                font.family: win.ui.uiFont
+                font.pixelSize: win.ui.caption
             }
+        }
+
+        // In focus mode the count stays, faint, where the status bar was.
+        Label {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: win.scaledSize(12)
+            anchors.bottomMargin: win.scaledSize(8)
+            visible: win.chromeHidden
+            text: qsTr("%Ln words", "", backend.wordCount)
+            color: win.ui.disabled
+            font.family: win.ui.uiFont
+            font.pixelSize: win.ui.caption
         }
 
         FontPicker {
@@ -1165,34 +1266,22 @@ Item {
             onClosed: editor.forceActiveFocus()
         }
 
-        Label {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: 12
-            anchors.bottomMargin: 10
-            text: backend.wordCount + (backend.wordCount === 1 ? " Word" : " Words")
-            color: win.mutedColor
-            opacity: 0.75
-            font.family: "IBM Plex Mono"
-            font.pixelSize: win.scaledSize(11)
-        }
 
-
+        // The find bar floats over the top of the text, centered on the
+        // column, on the same surface as the palette.
         Pane {
             anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.topMargin: 44
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            height: win.scaledSize(win.replaceOpen ? 104 : 56)
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.topMargin: win.scaledSize(6)
+            width: Math.min(win.width - win.scaledSize(24), Math.max(win.scaledSize(520), win.editorWidth))
+            height: win.scaledSize(win.replaceOpen ? 76 : 40)
             visible: win.searchOpen
             z: 10
-            leftPadding: 16
-            rightPadding: 8
+            leftPadding: win.scaledSize(14)
+            rightPadding: win.scaledSize(6)
             topPadding: 0
             bottomPadding: 0
-            Material.elevation: 8
+            Material.elevation: 0
             // Reaches here from either field or the buttons beside them.
             Keys.onEscapePressed: function(event) {
                 win.closeSearch();
@@ -1200,8 +1289,9 @@ Item {
             }
 
             background: Rectangle {
-                radius: 9
-                color: win.darkMode ? "#22221f" : "#fffef2"
+                radius: win.ui.radiusCard
+                color: win.ui.floating
+                border.color: win.ui.outline
             }
 
             RowLayout {
@@ -1225,7 +1315,7 @@ Item {
                         color: win.textColor
                         selectionColor: win.selectionFill
                         selectedTextColor: win.selectionTextColor
-                        font.pixelSize: win.scaledSize(17)
+                        font.pixelSize: win.ui.title
                         clip: true
                         onTextChanged: searchDelay.restart()
                         Keys.onReturnPressed: function(event) {
@@ -1249,24 +1339,24 @@ Item {
                         color: win.textColor
                         selectionColor: win.selectionFill
                         selectedTextColor: win.selectionTextColor
-                        font.pixelSize: win.scaledSize(17)
+                        font.pixelSize: win.ui.title
                         Keys.onReturnPressed: replaceCurrentButton.clicked()
                     }
 
                     Label {
                         anchors.verticalCenter: replaceField.verticalCenter
-                        text: "Replace with"
+                        text: qsTr("Replace with")
                         visible: win.replaceOpen && replaceField.text.length === 0
                         color: win.mutedColor
-                        font.pixelSize: win.scaledSize(17)
+                        font.pixelSize: win.ui.title
                     }
 
                     Label {
                         anchors.verticalCenter: searchField.verticalCenter
-                        text: "Find"
+                        text: qsTr("Find")
                         visible: searchField.text.length === 0
                         color: win.mutedColor
-                        font.pixelSize: win.scaledSize(17)
+                        font.pixelSize: win.ui.title
                     }
                 }
 
@@ -1278,15 +1368,18 @@ Item {
                     text: win.searchMatches.length === 0
                         ? "0/0"
                         : (win.searchMatchIndex + 1) + "/" + win.searchMatches.length
-                    color: win.darkMode ? win.textColor : "#62635f"
-                    font.pixelSize: win.scaledSize(16)
+                    color: win.ui.muted
+                    font.family: win.ui.uiFont
+                    font.pixelSize: win.ui.small
                 }
 
                 Button {
                     id: replaceCurrentButton
                     objectName: "replaceButton"
                     visible: win.replaceOpen
-                    text: "Replace"
+                    text: qsTr("Replace")
+                    flat: true
+                    font.pixelSize: win.ui.small
                     onClicked: {
                         win.flushSearch();
                         if (win.searchMatchIndex < 0) return;
@@ -1306,7 +1399,9 @@ Item {
                 Button {
                     objectName: "replaceAllButton"
                     visible: win.replaceOpen
-                    text: "All"
+                    text: qsTr("All")
+                    flat: true
+                    font.pixelSize: win.ui.small
                     onClicked: {
                         win.flushSearch();
                         var query = searchField.text;
@@ -1328,25 +1423,25 @@ Item {
 
                 Rectangle {
                     Layout.preferredWidth: 1
-                    Layout.preferredHeight: 34
-                    color: win.darkMode ? "#6f6f62" : "#d5d56e"
+                    Layout.preferredHeight: win.scaledSize(20)
+                    color: win.ui.outline
                 }
 
                 SearchIconButton {
                     iconName: "up"
-                    iconColor: win.darkMode ? win.textColor : "#62635f"
+                    iconColor: win.textColor
                     onClicked: win.moveSearch(-1)
                 }
 
                 SearchIconButton {
                     iconName: "down"
-                    iconColor: win.darkMode ? win.textColor : "#62635f"
+                    iconColor: win.textColor
                     onClicked: win.moveSearch(1)
                 }
 
                 SearchIconButton {
                     iconName: "close"
-                    iconColor: win.darkMode ? win.textColor : "#62635f"
+                    iconColor: win.textColor
                     onClicked: win.closeSearch()
                 }
             }

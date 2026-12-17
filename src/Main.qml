@@ -14,16 +14,39 @@ ApplicationWindow {
     visible: true
     readonly property var workspace: backend.workspace()
     readonly property var current: workspace.activeBackend || backend
+    // The notes library, when the backend provides one: search, tags,
+    // backlinks, pinned and recent notes. Everything works without it.
+    readonly property var library: typeof notes !== "undefined" ? notes : null
+    readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
     readonly property color pageColor: current.themeBackground
     readonly property color textColor: current.themeForeground
     readonly property color accentColor: current.themeAccent
     property bool sidebarVisible: true
+    property bool inspectorVisible: false
+    property bool focusMode: false
+    property bool typewriterMode: false
     property bool closingAll: false
     property bool closeConfirmed: false
     title: (current.modified ? "* " : "") + current.fileName + " — Omawrite"
     color: pageColor
     Material.theme: current.darkMode ? Material.Dark : Material.Light
     Material.accent: accentColor
+    Material.background: pageColor
+    Material.foreground: textColor
+
+    UiTokens {
+        id: theme
+        background: window.pageColor
+        foreground: window.textColor
+        accent: window.accentColor
+        danger: backend.themeColors && backend.themeColors.red ? backend.themeColors.red : "#e06c75"
+        dark: window.current.darkMode
+        // The chrome follows the desktop's text size, not the zoom the writer
+        // gives their text with Ctrl+= and Ctrl+-.
+        textScale: backend.desktopTextScale !== undefined ? backend.desktopTextScale
+                                                         : Math.max(0.9, window.current.textScale)
+        windowRadius: backend.themeRadius !== undefined ? backend.themeRadius : 0
+    }
 
     function toggleFullScreen() {
         visibility = visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen;
@@ -34,7 +57,8 @@ ApplicationWindow {
         if (pane) pane.requestClose();
     }
     function moveNote(source, destination) {
-        if (!workspace.moveFile(source, destination)) errorDialog.open();
+        if (library) library.moveNote(source, destination);
+        else if (!workspace.moveFile(source, destination)) errorDialog.show(workspace.status);
     }
     function finishTabClose(index) {
         workspace.removeTab(index);
@@ -47,6 +71,86 @@ ApplicationWindow {
             close();
         } else requestTabClose(0);
     }
+    function focusEditor() {
+        if (activePane) activePane.focusEditor();
+    }
+    function createNote(title) {
+        if (library) library.createNote("", title);
+        else if (!workspace.createEntry(title, false)) errorDialog.show(workspace.status);
+    }
+    function runCommand(id) {
+        switch (id) {
+        case "new-note": createDialog.directory = false; createDialog.open(); break;
+        case "new-folder": createDialog.directory = true; createDialog.open(); break;
+        case "new-tab": workspace.newTab(); break;
+        case "daily": if (library) library.openDailyNote(); break;
+        case "open": current.openDialog(); break;
+        case "save": current.save(); break;
+        case "save-as": current.saveAsDialog(); break;
+        case "close-tab": closingAll = false; requestTabClose(workspace.activeIndex); break;
+        case "choose-folder": folderDialog.open(); break;
+        case "find": if (activePane) activePane.openSearch(false); break;
+        case "replace": if (activePane) activePane.openSearch(true); break;
+        case "search-notes": sidebarVisible = true; focusMode = false; Qt.callLater(sidebar.focusSearch); break;
+        case "sidebar": sidebarVisible = !sidebarVisible; break;
+        case "inspector": inspectorVisible = !inspectorVisible; break;
+        case "focus": focusMode = !focusMode; break;
+        case "typewriter": typewriterMode = !typewriterMode; break;
+        case "fullscreen": toggleFullScreen(); break;
+        case "pin": if (library && library.currentPath !== "") library.setPinned(library.currentPath, !library.currentPinned); break;
+        case "rename": if (library && library.currentPath !== "") renameDialog.ask(library.currentPath, current.fileName.replace(/\.(md|markdown)$/i, "")); break;
+        case "trash": if (library && library.currentPath !== "") trashDialog.ask(library.currentPath, current.fileName); break;
+        case "export-html": exportDialog.ask("html"); break;
+        case "export-pdf": exportDialog.ask("pdf"); break;
+        case "print": current.printDocument(); break;
+        case "copy-html": current.copyAsHtml(); break;
+        case "font": if (activePane) activePane.openFontPicker(); break;
+        case "bigger": current.increaseTextSize(); break;
+        case "smaller": current.decreaseTextSize(); break;
+        case "reset-size": current.resetTextSize(); break;
+        case "new-window": backend.newWindow(); break;
+        case "shortcuts": if (activePane) activePane.showShortcuts(); break;
+        case "quit": window.close(); break;
+        }
+    }
+    readonly property var commands: {
+        const hasLibrary = library !== null;
+        const hasNote = hasLibrary && library.currentPath !== "";
+        return [
+            { id: "new-note", title: qsTr("New note"), shortcut: "", enabled: workspace.folder.toString() !== "" },
+            { id: "daily", title: qsTr("Open today's note"), shortcut: "Ctrl+Shift+D", enabled: hasLibrary && workspace.folder.toString() !== "" },
+            { id: "new-tab", title: qsTr("New tab"), shortcut: "Ctrl+N" },
+            { id: "open", title: qsTr("Open file…"), shortcut: "Ctrl+O" },
+            { id: "save", title: qsTr("Save"), shortcut: "Ctrl+S" },
+            { id: "save-as", title: qsTr("Save as…"), shortcut: "Ctrl+Shift+S" },
+            { id: "close-tab", title: qsTr("Close tab"), shortcut: "Ctrl+W" },
+            { id: "search-notes", title: qsTr("Search all notes"), shortcut: "Ctrl+Shift+E" },
+            { id: "find", title: qsTr("Find in note"), shortcut: "Ctrl+F" },
+            { id: "replace", title: qsTr("Find and replace"), shortcut: "Ctrl+H" },
+            { id: "pin", title: hasLibrary && library.currentPinned ? qsTr("Unpin note") : qsTr("Pin note"), shortcut: "", enabled: hasNote },
+            { id: "rename", title: qsTr("Rename note…"), shortcut: "F2", enabled: hasNote },
+            { id: "trash", title: qsTr("Move note to trash…"), shortcut: "", enabled: hasNote },
+            { id: "new-folder", title: qsTr("New folder"), shortcut: "", enabled: workspace.folder.toString() !== "" },
+            { id: "choose-folder", title: qsTr("Choose notes folder…"), shortcut: "Ctrl+Shift+O" },
+            { id: "sidebar", title: sidebarVisible ? qsTr("Hide sidebar") : qsTr("Show sidebar"), shortcut: "Ctrl+\\" },
+            { id: "inspector", title: inspectorVisible ? qsTr("Hide inspector") : qsTr("Show inspector"), shortcut: "Ctrl+Shift+I" },
+            { id: "focus", title: focusMode ? qsTr("Leave focus mode") : qsTr("Focus mode"), shortcut: "Ctrl+Shift+F" },
+            { id: "typewriter", title: typewriterMode ? qsTr("Turn off typewriter scrolling") : qsTr("Turn on typewriter scrolling"), shortcut: "" },
+            { id: "fullscreen", title: qsTr("Full screen"), shortcut: "F11" },
+            { id: "export-html", title: qsTr("Export as HTML…"), shortcut: "", enabled: hasLibrary },
+            { id: "export-pdf", title: qsTr("Export as PDF…"), shortcut: "", enabled: hasLibrary },
+            { id: "print", title: qsTr("Print…"), shortcut: "Ctrl+Alt+P" },
+            { id: "copy-html", title: qsTr("Copy as HTML"), shortcut: "Ctrl+Shift+C" },
+            { id: "font", title: qsTr("Choose font…"), shortcut: "" },
+            { id: "bigger", title: qsTr("Increase text size"), shortcut: "Ctrl+=" },
+            { id: "smaller", title: qsTr("Decrease text size"), shortcut: "Ctrl+-" },
+            { id: "reset-size", title: qsTr("Reset text size"), shortcut: "Ctrl+0" },
+            { id: "new-window", title: qsTr("New window"), shortcut: "Ctrl+Shift+N" },
+            { id: "shortcuts", title: qsTr("Keyboard shortcuts"), shortcut: "F1" },
+            { id: "quit", title: qsTr("Quit"), shortcut: "Ctrl+Q" }
+        ];
+    }
+
     onClosing: function(event) {
         if (closeConfirmed) return;
         event.accepted = false;
@@ -54,255 +158,203 @@ ApplicationWindow {
         closeNext();
     }
     Shortcut { sequence: "Ctrl+W"; onActivated: { closingAll = false; requestTabClose(workspace.activeIndex); } }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: window.close() }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + 1) % documents.count }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + documents.count - 1) % documents.count }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: folderDialog.open() }
-    Shortcut { sequence: "Ctrl+\\"; onActivated: sidebarVisible = !sidebarVisible }
+    Shortcut { sequence: "Ctrl+\\"; onActivated: { focusMode = false; sidebarVisible = !sidebarVisible; } }
+    Shortcut { sequence: "Ctrl+Shift+I"; onActivated: { focusMode = false; inspectorVisible = !inspectorVisible; } }
+    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: focusMode = !focusMode }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: backend.newWindow() }
+    Shortcut { sequence: "Ctrl+P"; onActivated: palette.show("notes") }
+    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: palette.show("commands") }
+    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: runCommand("search-notes") }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: window.library !== null; onActivated: window.library.openDailyNote() }
+    Shortcut { sequence: "F2"; enabled: window.library !== null; onActivated: runCommand("rename") }
+    Shortcut {
+        // Esc leaves focus mode only when nothing nearer to the writer, the
+        // find bar or a popup, would take it.
+        sequence: "Escape"
+        enabled: window.focusMode && !(window.activePane && window.activePane.searchOpen)
+        onActivated: window.focusMode = false
+    }
 
     Dialogs.FolderDialog {
         id: folderDialog
-        title: "Choose your notes folder"
+        title: qsTr("Choose your notes folder")
         currentFolder: workspace.folder
         onAccepted: workspace.folder = selectedFolder
     }
-    Dialog {
-        id: createDialog
-        property bool directory: false
-        title: directory ? "New folder" : "New note"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(460, window.width - 40)
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        closePolicy: Popup.CloseOnEscape
-        onOpened: { nameField.text = ""; nameField.forceActiveFocus(); }
-        onAccepted: {
-            if (!workspace.createEntry(nameField.text, directory)) errorDialog.open();
+    Dialogs.FileDialog {
+        id: exportDialog
+        property string format: "html"
+        function ask(kind) {
+            format = kind;
+            const base = window.current.fileName.replace(/\.(md|markdown)$/i, "");
+            selectedFile = "file://" + (window.library && window.library.currentPath !== ""
+                ? window.library.currentPath.replace(/\.(md|markdown)$/i, "") : base) + "." + kind;
+            open();
         }
-        contentItem: ColumnLayout {
-            TextField {
-                id: nameField
-                Layout.fillWidth: true
-                placeholderText: createDialog.directory ? "Projects" : "Projects/meeting-notes.md"
-                onAccepted: createDialog.accept()
-            }
-            Label { text: "Relative to your notes folder. Subfolders are welcome."; wrapMode: Text.Wrap; Layout.fillWidth: true; opacity: 0.65 }
+        title: format === "pdf" ? qsTr("Export as PDF") : qsTr("Export as HTML")
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: format === "pdf" ? [qsTr("PDF files (*.pdf)")] : [qsTr("HTML files (*.html)")]
+        onAccepted: {
+            if (format === "pdf") window.library.exportPdf(selectedFile.toString());
+            else window.library.exportHtml(selectedFile.toString());
         }
     }
-    Dialog {
+
+    NoteDialog {
+        id: createDialog
+        objectName: "createDialog"
+        ui: theme
+        property bool directory: false
+        containerWidth: window.width
+        containerHeight: window.height
+        title: directory ? qsTr("New folder") : qsTr("New note")
+        placeholder: directory ? qsTr("Projects") : qsTr("Meeting notes")
+        hint: directory ? qsTr("Created in your notes folder. Use / for subfolders.")
+                        : qsTr("Created in your notes folder. Use / to put it in a subfolder.")
+        acceptText: qsTr("Create")
+        onAcceptedText: function(name) {
+            if (directory) {
+                if (window.library) window.library.createFolder("", name);
+                else if (!workspace.createEntry(name, true)) errorDialog.show(workspace.status);
+            } else {
+                const slash = name.lastIndexOf("/");
+                if (window.library) window.library.createNote(slash >= 0 ? name.slice(0, slash) : "", slash >= 0 ? name.slice(slash + 1) : name);
+                else if (!workspace.createEntry(/\.(md|markdown)$/i.test(name) ? name : name + ".md", false)) errorDialog.show(workspace.status);
+            }
+        }
+        onClosed: window.focusEditor()
+    }
+    NoteDialog {
+        id: renameDialog
+        ui: theme
+        property string path
+        function ask(notePath, name) { path = notePath; initialText = name; open(); }
+        containerWidth: window.width
+        containerHeight: window.height
+        title: qsTr("Rename note")
+        hint: qsTr("Links to it in other notes are updated too.")
+        acceptText: qsTr("Rename")
+        onAcceptedText: function(name) { window.library.renameNote(path, name, true); }
+        onClosed: window.focusEditor()
+    }
+    ConfirmDialog {
+        id: trashDialog
+        ui: theme
+        property string path
+        function ask(notePath, name) { path = notePath; message = qsTr("“%1” goes to the desktop's trash, where you can restore it.").arg(name); open(); }
+        containerWidth: window.width
+        containerHeight: window.height
+        title: qsTr("Move note to trash?")
+        destructive: false
+        acceptText: qsTr("Move to trash")
+        onConfirmed: window.library.trashNote(path)
+        onClosed: window.focusEditor()
+    }
+    ConfirmDialog {
         id: errorDialog
-        title: "Could not complete action"
-        modal: true
-        anchors.centerIn: parent
-        standardButtons: Dialog.Ok
-        Label { text: workspace.status; width: Math.min(400, window.width - 80); wrapMode: Text.Wrap }
+        ui: theme
+        function show(text) { message = text; open(); }
+        containerWidth: window.width
+        containerHeight: window.height
+        title: qsTr("Could not complete that")
+        acceptText: qsTr("OK")
+        showCancel: false
+    }
+    Connections {
+        target: window.library
+        ignoreUnknownSignals: true
+        function onFailed(message) { errorDialog.show(message); }
+    }
+
+    Menu {
+        id: noteMenu
+        property var note: ({})
+        MenuItem {
+            text: noteMenu.note.pinned ? qsTr("Unpin") : qsTr("Pin")
+            enabled: window.library !== null
+            onTriggered: window.library.setPinned(noteMenu.note.path, !noteMenu.note.pinned)
+        }
+        MenuItem {
+            text: qsTr("Open in new tab")
+            onTriggered: window.workspace.newTab(noteMenu.note.url)
+        }
+        MenuItem {
+            text: qsTr("Rename…")
+            enabled: window.library !== null
+            onTriggered: renameDialog.ask(noteMenu.note.path, noteMenu.note.title)
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Move to trash…")
+            enabled: window.library !== null
+            onTriggered: trashDialog.ask(noteMenu.note.path, noteMenu.note.title)
+        }
+    }
+
+    CommandPalette {
+        id: palette
+        objectName: "commandPalette"
+        ui: theme
+        workspace: window.workspace
+        library: window.library
+        commands: window.commands
+        containerWidth: window.width
+        containerHeight: window.height
+        onOpenUrl: function(url) { window.workspace.openFile(url); }
+        onCommandTriggered: function(id) { window.runCommand(id); }
+        onCreateNote: function(title) { window.createNote(title); }
+        onClosed: Qt.callLater(window.focusEditor)
     }
 
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        Rectangle {
+
+        NotesSidebar {
             id: sidebar
-            visible: window.sidebarVisible
-            Layout.preferredWidth: Math.min(260, window.width * 0.3)
+            objectName: "notesSidebar"
+            ui: theme
+            workspace: window.workspace
+            library: window.library
+            current: window.current
+            visible: window.sidebarVisible && !window.focusMode
+            Layout.preferredWidth: Math.min(theme.sidebarWidth, window.width * 0.3)
             Layout.fillHeight: true
-            color: Qt.tint(window.pageColor, Qt.rgba(0.5, 0.5, 0.5, 0.045))
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 10
-                spacing: 6
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: "NOTES"; color: window.textColor; font.pixelSize: 11; font.bold: true; Layout.fillWidth: true; opacity: 0.6 }
-                    OutlineIconButton { iconName: "plus"; iconColor: window.textColor; tooltip: "New note"; enabled: workspace.folder.toString() !== ""; Accessible.name: "New note"; ToolTip.visible: hovered; ToolTip.text: "New note"; onClicked: { createDialog.directory = false; createDialog.open(); } }
-                    OutlineIconButton { iconName: "folder-plus"; iconColor: window.textColor; tooltip: "New folder"; enabled: workspace.folder.toString() !== ""; Accessible.name: "New folder"; ToolTip.visible: hovered; ToolTip.text: "New folder"; onClicked: { createDialog.directory = true; createDialog.open(); } }
-                }
-                Button {
-                    id: rootFolderButton
-                    objectName: "rootFolderButton"
-                    Layout.fillWidth: true
-                    highlighted: rootFolderDrop.containsDrag
-                    DropArea {
-                        id: rootFolderDrop
-                        anchors.fill: parent
-                        keys: ["omawrite/note"]
-                        onDropped: function(drop) {
-                            const source = drop.source.sourcePath;
-                            const destination = workspace.folderPath;
-                            drop.acceptProposedAction();
-                            Qt.callLater(window.moveNote, source, destination);
-                        }
-                    }
-                    text: workspace.folderName || "Choose notes folder…"
-                    flat: true
-                    onClicked: folderDialog.open()
-                    ToolTip.visible: hovered
-                    ToolTip.text: workspace.folderPath ? workspace.folderPath + "\nDrop a note here to move it to the top level" : "Select a folder; you can switch it anytime"
-                }
-                TextField {
-                    id: fileFilter
-                    Layout.fillWidth: true
-                    placeholderText: "Filter visible files…"
-                    visible: workspace.folder.toString() !== ""
-                    Accessible.name: "Filter files"
-                }
-                ListView {
-                    id: fileTree
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    model: workspace.files
-                    ScrollBar.vertical: ScrollBar {}
-                    delegate: ItemDelegate {
-                        id: fileRow
-                        objectName: "fileRow:" + modelData.name
-                        required property var modelData
-                        readonly property bool matches: fileFilter.text === "" || modelData.directory || modelData.name.toLowerCase().indexOf(fileFilter.text.toLowerCase()) >= 0
-                        width: fileTree.width
-                        height: matches ? 32 : 0
-                        visible: matches
-                        leftPadding: 8 + modelData.depth * 16
-                        contentItem: RowLayout {
-                            spacing: 6
-                            OutlineIcon {
-                                width: 12; height: 12
-                                Layout.preferredWidth: 12; Layout.preferredHeight: 12
-                                name: modelData.expanded ? "chevron-down" : "chevron-right"
-                                color: window.textColor
-                                opacity: modelData.directory ? 0.55 : 0
-                            }
-                            OutlineIcon {
-                                Layout.preferredWidth: 14; Layout.preferredHeight: 14
-                                name: modelData.directory ? "folder" : "file"
-                                color: window.textColor; opacity: 0.55
-                            }
-                            Label {
-                                text: modelData.name; font.pixelSize: 12; color: window.textColor
-                                elide: Text.ElideRight; Layout.fillWidth: true
-                            }
-                        }
-                        highlighted: !modelData.directory && modelData.url.toString() === window.current.fileUrl.toString()
-                        font.pixelSize: 12
-                        background: Rectangle {
-                            color: window.textColor
-                            opacity: folderDrop.containsDrag ? 0.22 : fileRow.highlighted ? 0.12 : dragArea.containsMouse ? 0.05 : 0
-                            border.color: folderDrop.containsDrag ? window.accentColor : "transparent"
-                            border.width: folderDrop.containsDrag ? 1 : 0
-                        }
-                        MouseArea {
-                            id: dragArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            drag.target: fileRow.modelData.directory ? null : dragGhost
-                            drag.threshold: Qt.styleHints.startDragDistance
-                            onPressed: function(mouse) {
-                                const point = mapToItem(window.contentItem, mouse.x, mouse.y);
-                                dragGhost.x = point.x;
-                                dragGhost.y = point.y;
-                            }
-                            onReleased: if (dragGhost.Drag.active) dragGhost.Drag.drop()
-                            onClicked: fileRow.modelData.directory ? workspace.toggleFolder(fileRow.modelData.path) : workspace.openFile(fileRow.modelData.url)
-                        }
-                        Item {
-                            id: dragGhost
-                            parent: window.contentItem
-                            z: 1000
-                            width: ghostLabel.implicitWidth + 24
-                            height: 30
-                            visible: Drag.active
-                            property string sourcePath: fileRow.modelData.path
-                            Drag.active: dragArea.drag.active
-                            Drag.source: dragGhost
-                            Drag.keys: ["omawrite/note"]
-                            Drag.supportedActions: Qt.MoveAction
-                            Drag.proposedAction: Qt.MoveAction
-                            Drag.hotSpot.x: 0
-                            Drag.hotSpot.y: 0
-                            Rectangle { anchors.fill: parent; color: window.pageColor; border.color: window.accentColor }
-                            Label { id: ghostLabel; anchors.centerIn: parent; text: fileRow.modelData.name; color: window.textColor; font.pixelSize: 12 }
-                        }
-                        DropArea {
-                            id: folderDrop
-                            anchors.fill: parent
-                            enabled: fileRow.modelData.directory
-                            keys: ["omawrite/note"]
-                            onDropped: function(drop) {
-                                const source = drop.source.sourcePath;
-                                const destination = fileRow.modelData.path;
-                                drop.acceptProposedAction();
-                                // Refreshing the tree destroys this delegate; finish in the window.
-                                Qt.callLater(window.moveNote, source, destination);
-                            }
-                        }
-                        ToolTip.visible: dragArea.containsMouse && !dragArea.drag.active
-                        ToolTip.text: modelData.directory ? "Drop a note here to move it into this folder" : modelData.path
-                    }
-                    Label {
-                        anchors.centerIn: parent
-                        width: parent.width - 16
-                        visible: fileTree.count === 0
-                        text: workspace.folder.toString() === "" ? "Choose a folder for your notes.\n\nYou can still open any file in a tab." : "No notes yet.\nCreate your first note with +."
-                        color: window.textColor
-                        opacity: 0.5
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        font.pixelSize: 12
-                    }
-                }
-                Button { text: "Change folder…"; flat: true; Layout.fillWidth: true; onClicked: folderDialog.open() }
+            onOpenUrl: function(url) { window.workspace.openFile(url); }
+            onChooseFolder: folderDialog.open()
+            onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
+            onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
+            onNoteMenuRequested: function(note, anchor, x, y) {
+                noteMenu.note = note;
+                noteMenu.popup(anchor, x, y);
             }
+            onDismissed: window.focusEditor()
         }
-        Rectangle { visible: sidebar.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: window.textColor; opacity: 0.12 }
+        Rectangle { visible: sidebar.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
+
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-            RowLayout {
+            TabStrip {
+                id: tabStrip
+                ui: theme
+                workspace: window.workspace
+                visible: !window.focusMode
                 Layout.fillWidth: true
-                spacing: 0
-                OutlineIconButton { iconName: "sidebar"; iconColor: window.textColor; tooltip: "Toggle notes sidebar"; onClicked: sidebarVisible = !sidebarVisible }
-                Flickable {
-                    id: tabScroll
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    contentWidth: tabRow.width
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    Row {
-                        id: tabRow
-                        Repeater {
-                            model: workspace
-                            delegate: Rectangle {
-                                required property int index
-                                required property string tabTitle
-                                required property bool dirty
-                                width: Math.min(240, tabLabel.implicitWidth + 64)
-                                height: 42
-                                color: workspace.activeIndex === index ? Qt.tint(window.pageColor, Qt.rgba(0.5,0.5,0.5,0.12)) : window.pageColor
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: window.accentColor; visible: workspace.activeIndex === index }
-                                TapHandler { onTapped: workspace.activeIndex = index }
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 14
-                                    spacing: 6
-                                    Label { id: tabLabel; text: (dirty ? "● " : "") + tabTitle; color: window.textColor; elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: 12 }
-                                    OutlineIconButton { iconName: "close"; iconColor: window.textColor; Layout.preferredWidth: 30; tooltip: "Close " + tabTitle; onClicked: { closingAll = false; requestTabClose(index); } }
-                                }
-                            }
-                        }
-                    }
-                    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
-                    function revealActive() {
-                        const tab = tabRow.children[workspace.activeIndex];
-                        if (!tab) return;
-                        contentX = Math.max(0, Math.min(tab.x, contentWidth - width));
-                    }
-                    Connections { target: workspace; function onActiveChanged() { Qt.callLater(tabScroll.revealActive); } }
-                }
-                OutlineIconButton { iconName: "plus"; iconColor: window.textColor; tooltip: "New tab"; onClicked: workspace.newTab() }
+                Layout.preferredHeight: implicitHeight
+                sidebarOpen: window.sidebarVisible
+                inspectorOpen: window.inspectorVisible
+                onToggleSidebar: window.sidebarVisible = !window.sidebarVisible
+                onToggleInspector: window.inspectorVisible = !window.inspectorVisible
+                onOpenPalette: palette.show("commands")
+                onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: window.textColor; opacity: 0.12 }
+            Rectangle { visible: tabStrip.visible; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -317,12 +369,33 @@ ApplicationWindow {
                         backend: document
                         hostWindow: window
                         workspace: window.workspace
+                        ui: theme
                         tabIndex: index
+                        chromeHidden: window.focusMode
+                        typewriter: window.typewriterMode
                         visible: workspace.activeIndex === index
                         onCloseReady: window.finishTabClose(index)
                     }
                 }
             }
+        }
+
+        Rectangle { visible: inspector.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
+        InspectorPanel {
+            id: inspector
+            objectName: "inspector"
+            ui: theme
+            current: window.current
+            library: window.library
+            pane: window.activePane
+            folderPath: window.workspace.folderPath
+            // It takes its width from the editor, and stays out of a window
+            // too narrow to keep a comfortable column beside it.
+            visible: window.inspectorVisible && !window.focusMode && window.width >= 900
+            Layout.preferredWidth: theme.inspectorWidth
+            Layout.fillHeight: true
+            onOpenUrl: function(url) { window.workspace.openFile(url); }
+            onClose: window.inspectorVisible = false
         }
     }
     Component.onCompleted: {
