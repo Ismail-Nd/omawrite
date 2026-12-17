@@ -4576,6 +4576,152 @@ private slots:
         QVERIFY(editor->property("x").toInt() >= 0);
     }
 
+    // W1-E: one sheet for notes and commands. Typing filters notes, Enter
+    // opens one; ">" lists commands with their own icons and runs one; "#" and
+    // "@" list tags and headings; the chosen row takes the theme's selection
+    // fill with a foreground outline; the list ends on a whole row.
+    void paletteSwitchesNotesAndRunsCommands() {
+        QTemporaryDir directory;
+        const QString alpha = directory.filePath("Alpha.md");
+        const QString beta = directory.filePath("Beta.md");
+        writeFile(alpha, "# Alpha\n\n## One\n\nA #garden note.\n");
+        writeFile(beta, "# Beta\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *window = notes.window;
+        QVERIFY(notes.open(alpha));
+        QTRY_VERIFY(notes.library->tags()->count() > 0);
+        auto *sheet = findInWindow<QObject *>(window, "commandPalette");
+        auto *input = findInWindow<QObject *>(sheet, "paletteInput");
+        auto *list = findInWindow<QQuickItem *>(sheet, "paletteList");
+        QVERIFY(sheet && input && list);
+        const auto rows = [sheet] { return sheet->property("rows").toList(); };
+        const auto top = [&rows] { return rows().value(0).toMap(); };
+
+        // Notes: filter, Enter opens.
+        QVERIFY(QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("notes"))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        input->setProperty("text", "bet");
+        QTRY_COMPARE(top().value("title").toString(), QString("Beta"));
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!sheet->property("opened").toBool());
+        QTRY_COMPARE(notes.currentPath(), beta);
+
+        // ">" lists commands, grouped, each with an icon of its own.
+        QVERIFY(QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("notes"))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        input->setProperty("text", ">");
+        QTRY_COMPARE(sheet->property("mode").toString(), QString("commands"));
+        QVERIFY(findInWindow<QQuickItem *>(sheet, "paletteModeChip")->isVisible());
+        QVERIFY(!top().value("section").toString().isEmpty());
+        QSet<QString> icons;
+        for (const QVariant &row : rows()) {
+            const QString icon = row.toMap().value("icon").toString();
+            QVERIFY(!icon.isEmpty());
+            icons.insert(icon);
+        }
+        QVERIFY(icons.size() > 20);
+
+        // The chosen row: selection fill, 1 px foreground outline.
+        QTRY_VERIFY(list->property("currentItem").value<QQuickItem *>());
+        auto *current = list->property("currentItem").value<QQuickItem *>();
+        auto *background = findInWindow<QQuickItem *>(current, "rowBackground");
+        QVERIFY(background);
+        auto *ui = sheet->property("ui").value<QObject *>();
+        QVERIFY(ui);
+        QCOMPARE(background->property("color").value<QColor>(), ui->property("selection").value<QColor>());
+        auto *border = background->property("border").value<QObject *>();
+        QCOMPARE(border->property("width").toInt(), 1);
+        QCOMPARE(border->property("color").value<QColor>(), ui->property("selectionOutline").value<QColor>());
+
+        // The list's height is a whole number of rows.
+        QTRY_COMPARE(qRound(list->height()), sheet->property("listHeight").toInt());
+        int sum = 0;
+        bool boundary = false;
+        for (const QVariant &row : rows()) {
+            QVariant height;
+            QMetaObject::invokeMethod(sheet, "rowHeightOf", Q_RETURN_ARG(QVariant, height), Q_ARG(QVariant, row));
+            sum += height.toInt();
+            if (sum == qRound(list->height())) { boundary = true; break; }
+            if (sum > list->height()) break;
+        }
+        QVERIFY2(boundary, qPrintable(QString("list %1 listHeight %2 sheet %3").arg(list->height()).arg(sheet->property("listHeight").toInt()).arg(sheet->property("height").toReal())));
+
+        // PgDn moves a page, Backspace past ">" returns to notes.
+        QTest::keyClick(window, Qt::Key_PageDown);
+        QVERIFY(list->property("currentIndex").toInt() > 1);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTRY_COMPARE(sheet->property("mode").toString(), QString("notes"));
+
+        // Run a command from the palette.
+        input->setProperty("text", ">show inspector");
+        QTRY_COMPARE(top().value("id").toString(), QString("inspector"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!sheet->property("opened").toBool());
+        QTRY_VERIFY(window->property("inspectorVisible").toBool());
+
+        // "#" tags, "@" headings in this note.
+        QVERIFY(notes.open(alpha));
+        QVERIFY(QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("notes"))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        input->setProperty("text", "#gar");
+        QTRY_COMPARE(top().value("title").toString(), QString("garden"));
+        input->setProperty("text", "@one");
+        QTRY_COMPARE(top().value("title").toString(), QString("One"));
+        QCOMPARE(top().value("icon").toString(), QString("heading2"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!sheet->property("opened").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // The shortcuts sheet lists the registry's commands and filters them.
+    void shortcutsSheetReadsTheRegistry() {
+        QTemporaryDir directory;
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *dialog = findInWindow<QObject *>(notes.window, "shortcutsDialog");
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        const auto titles = [dialog] {
+            QStringList out;
+            for (const QVariant &row : dialog->property("shortcuts").toList())
+                if (!row.toMap().value("header").toBool()) out << row.toMap().value("title").toString();
+            return out;
+        };
+        QVERIFY(titles().contains("Command palette"));
+        QVERIFY(titles().contains("Go to note"));
+        QVERIFY(titles().size() > 25);
+        auto *search = dialog->findChild<QObject *>("shortcutSearch");
+        QVERIFY(search);
+        search->setProperty("text", "palette");
+        QTRY_COMPARE(titles(), QStringList({"Command palette"}));
+        search->setProperty("text", "Ctrl+Alt+O");
+        QTRY_COMPARE(titles(), QStringList({"Open file…"}));
+
+        // In a narrow window every row, title and key caps stay inside.
+        search->setProperty("text", "");
+        notes.window->setMinimumWidth(0);
+        notes.window->setWidth(394);
+        QTRY_VERIFY(dialog->property("width").toReal() <= 394);
+        QCoreApplication::processEvents();
+        auto *grid = dialog->findChild<QQuickItem *>(QStringLiteral("shortcutsGrid"));
+        QVERIFY(grid);
+        int checked = 0;
+        for (auto *row : grid->childItems()) {
+            if (row->objectName() != "shortcutRow") continue;
+            QVERIFY(row->x() + row->width() <= grid->width() + 1);
+            for (auto *child : row->childItems())
+                if (child->isVisible()) QVERIFY(child->x() >= 0 && child->x() + child->width() <= row->width() + 1);
+            ++checked;
+        }
+        QVERIFY(checked > 25);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("opened").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void shortcutsDialogHasNoBindingLoop() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());

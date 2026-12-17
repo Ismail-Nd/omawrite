@@ -24,7 +24,6 @@
   "&Cancel": "&Annuller",
   "&Discard": "&Kassér",
   "&Save": "&Gem",
-  "? Help": "? Hjælp",
   "A file with that name already exists in the destination folder. Nothing was moved.": "Der findes allerede en fil med det navn i destinationsmappen. Intet blev flyttet.",
   "A line across the page": "En streg på tværs af siden",
   "A list in order": "En liste i rækkefølge",
@@ -51,7 +50,6 @@
   "Bulleted list": "Punktliste",
   "Callout": "Fremhævet boks",
   "Cancel": "Annuller",
-  "Change Text Size": "Skift tekststørrelse",
   "Change text size": "Skift tekststørrelse",
   "Characters": "Tegn",
   "Choose a different export file.": "Vælg en anden eksportfil.",
@@ -113,7 +111,6 @@
   "Create “%1”?": "Opret “%1”?",
   "Created in your notes folder. Use / for subfolders.": "Oprettes i din notemappe. Brug / til undermapper.",
   "Created in your notes folder. Use / to put it in a subfolder.": "Oprettes i din notemappe. Brug / for at lægge den i en undermappe.",
-  "Ctrl+↵ New tab": "Ctrl+↵ Ny fane",
   "Date": "Dato",
   "Date and time": "Dato og klokkeslæt",
   "Decrease text size": "Formindsk tekststørrelse",
@@ -215,11 +212,9 @@
   "New tab (Ctrl+N)": "Ny fane (Ctrl+N)",
   "New window": "Nyt vindue",
   "Next Match in Find": "Næste resultat i søgning",
-  "Next Tab": "Næste fane",
   "Next match in find": "Næste resultat i søgning",
   "Next tab": "Næste fane",
   "No headings": "Ingen overskrifter",
-  "No matches": "Ingen resultater",
   "No matching commands": "Ingen matchende kommandoer",
   "No matching notes": "Ingen matchende noter",
   "No matching shortcuts": "Ingen matchende genveje",
@@ -340,6 +335,5 @@
   "Workspace": "Arbejdsområde",
   "description": "beskrivelse",
   "link text": "linktekst",
-  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den.",
-  "⌫ Change mode": "⌫ Skift tilstand"
+  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den."
 }

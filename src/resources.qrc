@@ -12,6 +12,7 @@
         <file alias="TabStrip.qml">TabStrip.qml</file>
         <file>StatusBar.qml</file>
         <file>Toast.qml</file>
+        <file>CommandRegistry.qml</file>
         <file>icons/chevron-left.svg</file>
         <file>icons/more.svg</file>
         <file alias="InspectorPanel.qml">InspectorPanel.qml</file>
@@ -92,6 +93,13 @@
         <file alias="icons/window.svg">icons/window.svg</file>
         <file alias="icons/zoom-in.svg">icons/zoom-in.svg</file>
         <file alias="icons/zoom-out.svg">icons/zoom-out.svg</file>
+        <file alias="icons/tag.svg">icons/tag.svg</file>
+        <file alias="icons/tab-next.svg">icons/tab-next.svg</file>
+        <file alias="icons/tab-previous.svg">icons/tab-previous.svg</file>
+        <file alias="icons/strikethrough.svg">icons/strikethrough.svg</file>
+        <file alias="icons/undo.svg">icons/undo.svg</file>
+        <file alias="icons/redo.svg">icons/redo.svg</file>
+        <file alias="icons/outline.svg">icons/outline.svg</file>
         <file alias="fonts/IBMPlexMono-Regular.ttf">../fonts/IBMPlexMono-Regular.ttf</file>
         <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
         <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>
