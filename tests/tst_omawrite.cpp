@@ -1,3 +1,4 @@
+#include <QPointer>
 #include <QtTest>
 #include <QSaveFile>
 #include <QJsonArray>
@@ -962,11 +963,21 @@ private slots:
         index->setSearchCaseSensitive(false);
         index->setSearchRegex(false);
         QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("bookmarks"))));
-        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "bookmark:0"));
-        auto *row = findInWindow<QQuickItem *>(notes.window, "bookmark:0");
-        QTRY_VERIFY(row->width() > 0);
-        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
-                          row->mapToScene(row->boundingRect().center()).toPoint());
+        // The bookmark list lays out in two passes and recreates its delegates, so wait until the row
+        // is the same item at the same place across a few frames before clicking it.
+        QPointer<QQuickItem> row;
+        QRectF placed;
+        int steady = 0;
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            auto *now = findInWindow<QQuickItem *>(notes.window, "bookmark:0");
+            const QRectF rect = now && now->width() > 0 ? now->mapRectToScene(now->boundingRect()) : QRectF();
+            steady = (now && now == row && rect == placed) ? steady + 1 : 0;
+            row = now;
+            placed = rect;
+            QTest::qWait(20);
+            return steady >= 3;
+        }(), 3000);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, placed.center().toPoint());
         QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "searchViewField"));
         auto *field = findInWindow<QQuickItem *>(notes.window, "searchViewField");
         QTRY_COMPARE(field->property("text").toString(), "Rout.");
