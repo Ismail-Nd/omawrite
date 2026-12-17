@@ -753,8 +753,22 @@ private slots:
         QVERIFY(!popover->property("opened").toBool());
         QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]] [[alp"));
 
-        // A name no note has is offered as a link still to be made.
+        // Keys that arrive in one burst, as from an input method, open it too.
         workspaceOf(notes)->activeBackend()->replaceRange(text().indexOf(" [[alp"), text().length(), "");
+        editor->setProperty("cursorPosition", text().length());
+        for (const QChar c : QString(" [[al")) {
+            QKeyEvent press(QEvent::KeyPress, c == ' ' ? int(Qt::Key_Space) : int(c.toUpper().unicode()), Qt::NoModifier, QString(c));
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, press.key(), Qt::NoModifier, QString(c));
+            QCoreApplication::sendEvent(window, &release);
+        }
+        QTRY_VERIFY(popover->property("opened").toBool());
+        QTRY_COMPARE(rows().value(0), QString("Alpha"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+
+        // A name no note has is offered as a link still to be made.
+        workspaceOf(notes)->activeBackend()->replaceRange(text().indexOf(" [[al"), text().length(), "");
         editor->setProperty("cursorPosition", text().length());
         typeInto(window, "[[Gamma");
         QTRY_COMPARE(rows().value(rows().size() - 1), QString("Link to “Gamma”"));

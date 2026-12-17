@@ -547,21 +547,22 @@ Item {
         return score - t.length * 0.1;
     }
 
-    // Called after the key lands, so the [[ or / is already in the text.
-    function maybeOpenPopover(kind) {
-        if (editor.selectionStart !== editor.selectionEnd || backend.insideFence(editor.cursorPosition))
+    // Called once the key has landed, with where it was typed: keys that
+    // arrive in a burst are all in the text by then, so the check looks at
+    // the character typed rather than the one before the caret.
+    function maybeOpenPopover(kind, at) {
+        if (popoverKind !== "" || at < 0 || backend.insideFence(at))
             return;
-        const pos = editor.cursorPosition;
         if (kind === "wiki") {
-            if (pos < 2 || editor.getText(pos - 2, pos) !== "[[") return;
-            popoverStart = pos - 2;
+            if (at < 1 || editor.getText(at - 1, at + 1) !== "[[") return;
+            popoverStart = at - 1;
         } else {
             // At the start of a line or after a space, so a path or a
             // fraction stays as typed.
-            if (pos < 1 || editor.getText(pos - 1, pos) !== "/") return;
-            const before = pos >= 2 ? editor.getText(pos - 2, pos - 1) : "\n";
+            if (editor.getText(at, at + 1) !== "/") return;
+            const before = at >= 1 ? editor.getText(at - 1, at) : "\n";
             if (before !== "\n" && before !== " " && before !== "\t" && before !== "\u2029") return;
-            popoverStart = pos - 1;
+            popoverStart = at;
         }
         popoverKind = kind;
         refreshPopover();
@@ -572,6 +573,7 @@ Item {
         popoverStart = -1;
         popoverQuery = "";
         if (popover.opened) popover.close();
+        popover.rows = [];
     }
 
     function refreshPopover() {
@@ -1307,9 +1309,10 @@ Item {
                             event.accepted = true;
                         return;
                     }
-                    if (event.text === "[" || event.text === "/") {
+                    if ((event.text === "[" || event.text === "/") && selectionStart === selectionEnd) {
                         const kind = event.text === "[" ? "wiki" : "slash";
-                        Qt.callLater(function() { win.maybeOpenPopover(kind); });
+                        const at = cursorPosition;
+                        Qt.callLater(function() { win.maybeOpenPopover(kind, at); });
                     }
                     var pasteKey = (event.key === Qt.Key_V)
                         && (event.modifiers & Qt.ControlModifier)
