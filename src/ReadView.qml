@@ -28,7 +28,8 @@ Flickable {
 
     clip: true
     contentWidth: Math.max(width, body.x + body.contentWidth)
-    contentHeight: Math.max(height, body.y + body.implicitHeight + inset)
+    contentHeight: Math.max(height, body.y + body.implicitHeight + inset
+                            + (readConnections.active ? readConnections.height + ui.gap24 + ui.dockHeight : 0))
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
     ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -145,6 +146,15 @@ Flickable {
             }
             onExited: reader.host.pagePreview.leave(body)
         }
+    }
+
+    Loader {
+        id: readConnections
+        active: !reader.compact
+        x: body.x
+        y: body.y + body.implicitHeight + reader.ui.gap24
+        width: body.width
+        sourceComponent: ConnectionsStrip { pane: reader.pane }
     }
 
     Lightbox { id: lightbox; ui: reader.ui; host: reader.host }

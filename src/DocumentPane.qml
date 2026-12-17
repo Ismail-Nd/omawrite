@@ -830,7 +830,7 @@ Item {
             // Typewriter scrolling needs room to bring the last line up to the
             // middle, so the page runs on by half the view below the text.
             contentHeight: Math.max(height, editor.y + editor.implicitHeight
-                                    + Math.round(height / 2))
+                                    + liveConnections.height + Math.round(height / 2))
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
@@ -1298,6 +1298,16 @@ Item {
             }
 
             TablePill { id: tablePill; pane: win; viewport: editorFlick }
+            ConnectionsStrip {
+                id: liveConnections
+                pane: win
+                visible: win.viewMode === "live"
+                x: editor.x
+                y: editor.y + editor.implicitHeight + win.ui.gap24
+                width: editor.width
+                z: 2
+            }
+
             SelectionToolbar {
                 id: selectionBar
                 ui: win.ui

@@ -35,6 +35,8 @@
         <file alias="DialogButton.qml">DialogButton.qml</file>
         <file alias="OutlineIcon.qml">OutlineIcon.qml</file>
         <file alias="OutlineIconButton.qml">OutlineIconButton.qml</file>
+        <file>PillCard.qml</file>
+        <file>ConnectionsStrip.qml</file>
         <file>PropertyChips.qml</file>
         <file>PropertyEditor.qml</file>
         <file>ReadView.qml</file>
