@@ -511,6 +511,40 @@ private slots:
                      .value("start").toInt(), 4), "plan");
     }
 
+    void editsOnlyTheRequestedYamlProperty() {
+        FrontmatterWriter writer;
+        const auto apply = [&writer](QString text, QString from, QString to, QString type = {}, QVariant value = {}) {
+            const auto change = writer.change(text, from, to, type, value);
+            if (change.contains("error")) return change.value("error").toString();
+            const int start = change.value("start").toInt();
+            return text.replace(start, change.value("end").toInt() - start, change.value("replacement").toString());
+        };
+        const QString raw = "---\r\n# Leave alone\r\n'status'  :   'Draft #1'  # keep\r\n"
+                            "goal: 001.50\r\n\r\ntags: [a, \"b\"] # here\r\n... \r\n# Hello 🌙\r\n";
+        QCOMPARE(apply(raw, "status", "stage", "text", "It's done"),
+                 QString(raw).replace("'status'", "'stage'").replace("'Draft #1'", "'It''s done'"));
+        QCOMPARE(apply(raw, "goal", "target"), QString(raw).replace("goal:", "target:"));
+        QCOMPARE(apply(raw, "goal", ""), QString(raw).remove("goal: 001.50\r\n"));
+        QCOMPARE(apply(raw, "tags", "tags", "tags", QStringList{"#one", "two", "a/b"}),
+                 QString(raw).replace("[a, \"b\"]", "[one, \"two\", a/b]"));
+        QCOMPARE(apply(raw, "", "active", "checkbox", false), QString(raw).replace("... ", "active: false\r\n... "));
+        QCOMPARE(apply("Body\r\n", "", "title", "text", "true"), "---\r\ntitle: 'true'\r\n---\r\nBody\r\n");
+        QCOMPARE(apply("", "", "goal", "number", "123.450"), "---\ngoal: 123.450\n---\n");
+        QCOMPARE(apply("---\n---", "", "due", "date", "2028-02-29"), "---\ndue: 2028-02-29\n---");
+        QCOMPARE(apply("Body", "", "start", "datetime", "2027-04-03T13:45"),
+                 "---\nstart: 2027-04-03T13:45\n---\nBody");
+        QCOMPARE(apply("", "", "aliases", "aliases", QStringList{"One, two", "More"}),
+                 "---\naliases: ['One, two', More]\n---\n");
+        const QString block = "---\nlist: # keep\n  - 'cat' # kitty\n  # separator\n  - dog\n\nnext: 2\n---\n";
+        QCOMPARE(apply(block, "list", "list", "list", QStringList{"other", "dog", "3"}),
+                 QString(block).replace("'cat'", "'other'").replace("  - dog", "  - dog\n  - '3'"));
+        QCOMPARE(apply(block, "list", ""), "---\n# keep\n # kitty\n  # separator\n\nnext: 2\n---\n");
+        QVERIFY(writer.change(raw, "goal", "status", "number", 3).contains("error"));
+        QVERIFY(writer.change(raw, "", "new", "date", "2027-02-29").contains("error"));
+        QVERIFY(writer.change(raw, "", "new", "number", "12x").contains("error"));
+        QVERIFY(writer.change("---\na:\n  b: 1\n---\n", "a", "", {}, {}).contains("error"));
+    }
+
     void resolvesLinksLikeObsidian() {
         QTemporaryDir dir;
         for (const auto &folder : {"a", "b/deep", "c"})
