@@ -9,7 +9,9 @@ url='https://github.com/omacom/omawrite'
 license=('MIT' 'OFL-1.1')
 install='omawrite.install'
 depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'xdg-desktop-portal' 'md4c')
-makedepends=('gcc' 'make' 'qt6-base' 'qt6-declarative')
+makedepends=('gcc' 'make' 'qt6-base' 'qt6-declarative' 'qt6-webengine')
+optdepends=('qt6-webengine: render maths and Mermaid diagrams with poppler'
+            'poppler: convert rendered maths and diagrams to SVG with qt6-webengine')
 source=()
 sha256sums=()
 
@@ -21,6 +23,12 @@ build() {
 package() {
   cd "$startdir/.."
   /usr/bin/install -Dm755 build/omawrite "$pkgdir/usr/bin/omawrite"
+  if [[ -x build/omawrite-render ]]; then
+    /usr/bin/install -Dm755 build/omawrite-render "$pkgdir/usr/bin/omawrite-render"
+    for lib in katex mermaid; do
+      /usr/bin/install -Dm644 "src/render/LICENSE-$lib" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-$lib"
+    done
+  fi
   /usr/bin/install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   /usr/bin/install -Dm644 fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
   /usr/bin/install -Dm644 "$startdir/omawrite.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omawrite.svg"

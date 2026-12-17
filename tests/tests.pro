@@ -2,6 +2,7 @@ QT += core gui concurrent quick testlib
 CONFIG += testcase c++17
 TEMPLATE = app
 TARGET = tst_omawrite
+include(../src/render/worker.pri)
 
 INCLUDEPATH += ../src
 SOURCES += \
