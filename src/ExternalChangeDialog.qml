@@ -7,6 +7,11 @@ Dialog {
     property bool deleted: false
     property bool locallyModified: false
     property bool darkMode: true
+    // The window's surface tokens, so dialogs sit on the same floating
+    // surface as the palette, with the desktop's corners.
+    property color surfaceColor: darkMode ? "#1a1a1a" : "#ffffff"
+    property color outlineColor: darkMode ? "#343434" : "#d8d8d8"
+    property int cornerRadius: 0
     property color textColor: darkMode ? "#d0d0d0" : "#42464c"
     property color strongTextColor: darkMode ? "#eeeeee" : "#222324"
     property color activeButtonColor: "#428bca"
@@ -41,9 +46,10 @@ Dialog {
     }
 
     background: Rectangle {
-        color: root.darkMode ? "#1a1a1a" : "#ffffff"
-        border.color: root.darkMode ? "#343434" : "#d8d8d8"
-        radius: 0
+        color: root.surfaceColor
+        border.color: root.outlineColor
+        border.width: 1
+        radius: root.cornerRadius
     }
 
     contentItem: Column {

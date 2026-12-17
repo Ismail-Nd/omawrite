@@ -35,7 +35,11 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: dialog.ui.s(10)
+        // A popup doesn't inherit the window's mirroring; its content does.
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         Label {
+            horizontalAlignment: Text.AlignLeft
             Layout.fillWidth: true
             text: dialog.title
             color: dialog.ui.text
@@ -45,6 +49,7 @@ Popup {
             wrapMode: Text.Wrap
         }
         Label {
+            horizontalAlignment: Text.AlignLeft
             Layout.fillWidth: true
             visible: dialog.message !== ""
             text: dialog.message

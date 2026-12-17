@@ -63,6 +63,7 @@ Rectangle {
             Layout.leftMargin: ui.s(16)
             Layout.rightMargin: ui.s(6)
             Label {
+                horizontalAlignment: Text.AlignLeft
                 Layout.fillWidth: true
                 text: inspector.current ? inspector.current.fileName.replace(/\.(md|markdown)$/i, "") : ""
                 color: ui.text
@@ -114,6 +115,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    horizontalAlignment: Text.AlignLeft
                     visible: inspector.outlineOpen && inspector.outline.length === 0
                     width: body.width
                     leftPadding: ui.s(16); rightPadding: ui.s(16); bottomPadding: ui.s(6)
@@ -152,6 +154,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: ui.s(2)
                             Label {
+                                horizontalAlignment: Text.AlignLeft
                                 width: parent.width
                                 text: link.model.title
                                 color: ui.text
@@ -159,6 +162,7 @@ Rectangle {
                                 elide: Text.ElideRight; textFormat: Text.PlainText
                             }
                             Label {
+                                horizontalAlignment: Text.AlignLeft
                                 width: parent.width
                                 text: link.model.snippet
                                 color: ui.muted
@@ -176,6 +180,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    horizontalAlignment: Text.AlignLeft
                     visible: inspector.library !== null && inspector.backlinksOpen && backlinkRepeater.count === 0
                     width: body.width
                     leftPadding: ui.s(16); rightPadding: ui.s(16); bottomPadding: ui.s(6)
@@ -214,6 +219,7 @@ Rectangle {
                             font.family: ui.uiFont; font.pixelSize: ui.small
                         }
                         Label {
+                            horizontalAlignment: Text.AlignLeft
                             Layout.fillWidth: true
                             Layout.rightMargin: ui.s(16)
                             topPadding: ui.s(4); bottomPadding: ui.s(4)

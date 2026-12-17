@@ -7,6 +7,11 @@ Dialog {
     objectName: "shortcutsDialog"
 
     property bool darkMode: true
+    // The window's surface tokens, so dialogs sit on the same floating
+    // surface as the palette, with the desktop's corners.
+    property color surfaceColor: darkMode ? "#1a1a1a" : "#ffffff"
+    property color outlineColor: darkMode ? "#343434" : "#d8d8d8"
+    property int cornerRadius: 0
     property color textColor: darkMode ? "#d0d0d0" : "#42464c"
     property color strongTextColor: darkMode ? "#eeeeee" : "#222324"
     property color activeButtonColor: "#428bca"
@@ -68,13 +73,14 @@ Dialog {
 
     onOpened: closeButton.forceActiveFocus()
 
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.65) }
+    property color scrimColor: Qt.rgba(0, 0, 0, 0.65)
+    Overlay.modal: Rectangle { color: root.scrimColor }
 
     background: Rectangle {
-        color: root.darkMode ? "#181818" : "#fbfbfb"
-        border.color: root.darkMode ? "#343434" : "#d8d8d8"
+        color: root.surfaceColor
+        border.color: root.outlineColor
         border.width: 1
-        radius: 0
+        radius: root.cornerRadius
     }
 
     header: ColumnLayout {

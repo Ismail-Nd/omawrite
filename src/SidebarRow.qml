@@ -76,6 +76,7 @@ Item {
             opacity: row.current ? 1 : 0.55
         }
         Label {
+            horizontalAlignment: Text.AlignLeft
             Layout.fillWidth: true
             text: row.label
             elide: Text.ElideRight

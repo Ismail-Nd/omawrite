@@ -140,6 +140,9 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: 0
+        // A popup doesn't inherit the window's mirroring; its content does.
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         TextInput {
             id: field
             Layout.fillWidth: true
@@ -163,6 +166,8 @@ Popup {
             Label {
                 id: placeholder
                 x: field.leftPadding
+                width: field.width - field.leftPadding - field.rightPadding
+                horizontalAlignment: Text.AlignLeft
                 anchors.verticalCenter: parent.verticalCenter
                 visible: field.text.length === 0
                 text: sheet.mode === "commands" ? qsTr("Type a command") : qsTr("Go to note")
@@ -210,6 +215,7 @@ Popup {
                         opacity: row.isCurrent ? 1 : 0.55
                     }
                     Label {
+                        horizontalAlignment: Text.AlignLeft
                         Layout.fillWidth: true
                         text: row.modelData.title
                         color: row.isCurrent ? sheet.ui.accentForeground : sheet.ui.text
@@ -220,6 +226,7 @@ Popup {
                         textFormat: Text.PlainText
                     }
                     Label {
+                        horizontalAlignment: Text.AlignLeft
                         visible: text !== ""
                         text: row.modelData.detail
                         color: row.isCurrent ? sheet.ui.accentForeground : sheet.ui.muted

@@ -390,6 +390,9 @@ Item {
 
     UnsavedChangesDialog {
         id: unsavedChangesDialog
+        surfaceColor: win.ui.floating
+        outlineColor: win.ui.outline
+        cornerRadius: win.ui.radiusCard
         objectName: "unsavedChangesDialog"
         fileName: backend.fileName
         darkMode: win.darkMode
@@ -419,6 +422,9 @@ Item {
 
     ExternalChangeDialog {
         id: externalChangeDialog
+        surfaceColor: win.ui.floating
+        outlineColor: win.ui.outline
+        cornerRadius: win.ui.radiusCard
         darkMode: win.darkMode
         textScale: win.textScale
         textColor: win.textColor
@@ -433,6 +439,10 @@ Item {
 
     ShortcutsDialog {
         id: shortcutsDialog
+        scrimColor: win.ui.scrim
+        surfaceColor: win.ui.floating
+        outlineColor: win.ui.outline
+        cornerRadius: win.ui.radiusCard
         darkMode: win.darkMode
         textScale: win.textScale
         textColor: win.textColor
@@ -1224,11 +1234,11 @@ Item {
 
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: backend.status
+                    text: (backend.fileUrl.toString() !== "" ? "·  " : "") + backend.status
                     color: win.ui.muted
                     font.family: win.ui.uiFont
                     font.pixelSize: win.ui.caption
-                    visible: text !== ""
+                    visible: backend.status !== ""
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, statusBar.width - footerCounts.width - win.scaledSize(140)))
                     textFormat: Text.PlainText
@@ -1267,6 +1277,9 @@ Item {
 
         FontPicker {
             id: fontPicker
+        surfaceColor: win.ui.floating
+        outlineColor: win.ui.outline
+        cornerRadius: win.ui.radiusCard
             objectName: "fontPicker"
             // Parented to its button, so a press on the button is not a press
             // outside that closes it only for the click to open it again.

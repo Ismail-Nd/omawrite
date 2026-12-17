@@ -9,6 +9,11 @@ Popup {
     property string currentFont
     property string defaultFont
     property bool darkMode: true
+    // The window's surface tokens, so dialogs sit on the same floating
+    // surface as the palette, with the desktop's corners.
+    property color surfaceColor: darkMode ? "#22221f" : "#fffef2"
+    property color outlineColor: darkMode ? "#343434" : "#d8d8d8"
+    property int cornerRadius: 0
     property real textScale: 1
     property color textColor: "#d0d0d0"
     property color mutedColor: "#909191"
@@ -55,8 +60,9 @@ Popup {
     }
 
     background: Rectangle {
-        radius: 9
-        color: picker.darkMode ? "#22221f" : "#fffef2"
+        radius: picker.cornerRadius
+        color: picker.surfaceColor
+        border.color: picker.outlineColor
     }
 
     contentItem: Column {
@@ -126,7 +132,7 @@ Popup {
                 onClicked: picker.choose(modelData)
 
                 background: Rectangle {
-                    radius: 5
+                    radius: Math.min(4, picker.cornerRadius)
                     color: picker.highlightColor
                     opacity: row.highlighted ? 0.22 : (row.hovered ? 0.12 : 0)
                 }

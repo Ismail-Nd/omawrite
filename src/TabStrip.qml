@@ -82,6 +82,7 @@ Rectangle {
                             anchors.rightMargin: ui.s(3)
                             spacing: ui.s(4)
                             Label {
+                                horizontalAlignment: Text.AlignLeft
                                 Layout.fillWidth: true
                                 text: tab.tabTitle.replace(/\.(md|markdown)$/i, "")
                                 color: tab.active ? ui.text : ui.muted

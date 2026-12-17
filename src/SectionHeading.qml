@@ -25,6 +25,7 @@ Item {
         anchors.rightMargin: ui.s(8)
         spacing: ui.s(4)
         Label {
+            horizontalAlignment: Text.AlignLeft
             text: heading.text
             color: ui.muted
             font.family: ui.uiFont

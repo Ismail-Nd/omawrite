@@ -196,6 +196,8 @@ Rectangle {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    horizontalAlignment: Text.AlignLeft
                     visible: searchField.text.length === 0
                     text: sidebar.library ? qsTr("Search notes") : qsTr("Filter notes")
                     color: ui.muted
@@ -269,6 +271,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: ui.s(2)
                             Label {
+                                horizontalAlignment: Text.AlignLeft
                                 width: parent.width
                                 text: result.model.title
                                 color: ui.text
@@ -276,6 +279,7 @@ Rectangle {
                                 elide: Text.ElideRight; textFormat: Text.PlainText
                             }
                             Label {
+                                horizontalAlignment: Text.AlignLeft
                                 width: parent.width
                                 text: sidebar.highlighted(result.model.snippet, result.model.matchRanges)
                                 color: ui.muted
@@ -294,6 +298,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    horizontalAlignment: Text.AlignLeft
                     visible: sidebar.searching && sidebar.library !== null && resultsRepeater.count === 0
                     width: sections.width
                     padding: ui.s(16)
@@ -433,6 +438,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    horizontalAlignment: Text.AlignLeft
                     visible: sidebar.foldersOpen && sidebar.workspace.files.length === 0 && sidebar.hasFolder
                     width: sections.width
                     leftPadding: ui.s(16); rightPadding: ui.s(16); topPadding: ui.s(6); bottomPadding: ui.s(6)
