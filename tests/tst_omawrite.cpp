@@ -419,6 +419,146 @@ private slots:
         QCOMPARE(backlinks.first().toObject().value("relativePath").toString(), "B.md");
     }
 
+    // W1-A: the chrome. A 40 px top bar and a 28 px status bar (at the
+    // desktop's text scale), and no permanent formatting row under the tabs.
+    void chromeHasFortyAndTwentyEightPixelBarsAndNoToolbar() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Roadmap.md"), "# Roadmap\n\nPlans for the year.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Roadmap.md")));
+        auto *topBar = findInWindow<QQuickItem *>(notes.window, "topBar");
+        auto *statusBar = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        QVERIFY(topBar);
+        QVERIFY(statusBar);
+        const qreal scale = notes.backend.desktopTextScale();
+        QCOMPARE(qRound(topBar->height()), std::max(1, int(std::lround(40 * scale))));
+        QCOMPARE(qRound(statusBar->height()), std::max(1, int(std::lround(28 * scale))));
+        // Formatting lives in the selection toolbar, the / menu and the keys:
+        // no bold or heading button shows anywhere at rest.
+        std::function<int(QQuickItem *)> formattingButtons = [&](QQuickItem *item) {
+            if (!item->isVisible()) return 0;
+            int found = 0;
+            const QString icon = item->property("iconName").toString();
+            if (icon == "bold" || icon == "italic" || icon == "heading1")
+                ++found;
+            for (auto *child : item->childItems()) found += formattingButtons(child);
+            return found;
+        };
+        QCOMPARE(formattingButtons(notes.window->contentItem()), 0);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W1-A: the top bar's controls: back and forward through visited notes,
+    // the Live · Source · Read switch, the right panel toggle and the ⋯ menu.
+    void topBarNavigatesAndSwitchesViewMode() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("A.md"), "# A\n");
+        writeFile(directory.filePath("B.md"), "# B\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("A.md")));
+        QVERIFY(notes.open(directory.filePath("B.md")));
+        auto *back = findInWindow<QQuickItem *>(notes.window, "backButton");
+        auto *forward = findInWindow<QQuickItem *>(notes.window, "forwardButton");
+        QVERIFY(back);
+        QVERIFY(forward);
+        QTRY_VERIFY(back->isEnabled());
+        QVERIFY(!forward->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(back, "clicked"));
+        QTRY_COMPARE(notes.currentPath(), directory.filePath("A.md"));
+        QTRY_VERIFY(forward->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(forward, "clicked"));
+        QTRY_COMPARE(notes.currentPath(), directory.filePath("B.md"));
+
+        auto *source = findInWindow<QQuickItem *>(notes.window, "viewMode_source");
+        QVERIFY(source);
+        const QPointF centre = source->mapToScene(QPointF(source->width() / 2, source->height() / 2));
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QTRY_COMPARE(notes.window->property("viewMode").toString(), QString("source"));
+        // Source mode puts the caret's line and column in the status bar.
+        auto *position = findInWindow<QQuickItem *>(notes.window, "statusPosition");
+        QVERIFY(position);
+        QTRY_VERIFY(position->isVisible());
+        QVERIFY(position->property("text").toString().startsWith("Ln "));
+        notes.window->setProperty("viewMode", "live");
+        QTRY_VERIFY(!position->isVisible());
+
+        auto *panelToggle = findInWindow<QQuickItem *>(notes.window, "inspectorToggle");
+        auto *inspector = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(panelToggle);
+        QVERIFY(inspector);
+        const bool wasShown = inspector->isVisible();
+        QVERIFY(QMetaObject::invokeMethod(panelToggle, "clicked"));
+        QTRY_COMPARE(inspector->isVisible(), !wasShown);
+        QVERIFY(findInWindow<QQuickItem *>(notes.window, "noteMenuButton"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W1-A: the status bar shows the crumbs and the counts, the save dot
+    // tracks unsaved changes, and focus mode hides the bar.
+    void statusBarShowsCrumbsCountsAndSaveState() {
+        QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkdir("Projects"));
+        writeFile(directory.filePath("Projects/Roadmap.md"), "# Roadmap\n\nThree more words.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Projects/Roadmap.md")));
+        auto *statusBar = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        QVERIFY(statusBar);
+        QTRY_COMPARE(statusBar->property("crumbs").toStringList(), QStringList({"Projects", "Roadmap"}));
+        auto *words = findInWindow<QQuickItem *>(statusBar, "wordCountLabel");
+        QVERIFY(words);
+        QTRY_COMPARE(words->property("text").toString(), QString("4 words"));
+        auto *saveState = findInWindow<QQuickItem *>(statusBar, "saveState");
+        QVERIFY(saveState);
+        QCOMPARE(saveState->property("saveStatus").toString(), QString("saved"));
+        auto *editor = notes.editor();
+        QVERIFY(editor);
+        QMetaObject::invokeMethod(editor, "insert", Q_ARG(int, 0), Q_ARG(QString, QString("x")));
+        QTRY_COMPARE(saveState->property("saveStatus").toString(), QString("dirty"));
+        notes.window->setProperty("focusMode", true);
+        QTRY_VERIFY(!statusBar->isVisible());
+        notes.window->setProperty("focusMode", false);
+        QTRY_VERIFY(statusBar->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W1-A: toasts say what happened, and narrow windows float the panels.
+    void toastsAndNarrowWindowsFloatThePanels() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Roadmap.md"), "# Roadmap\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Roadmap.md")));
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "showToast", Q_ARG(QVariant, QString("Moved “Roadmap”")),
+                                          Q_ARG(QVariant, QVariant())));
+        auto *toast = findInWindow<QObject *>(notes.window, "toast");
+        QVERIFY(toast);
+        QTRY_VERIFY(toast->property("opened").toBool());
+        QCOMPARE(toast->property("text").toString(), QString("Moved “Roadmap”"));
+
+        notes.window->setProperty("sidebarVisible", true);
+        notes.window->resize(700, 600);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        auto *dismiss = findInWindow<QQuickItem *>(notes.window, "overlayDismiss");
+        QVERIFY(sidebar);
+        QVERIFY(dismiss);
+        // Docked while wide; under the breakpoint it hides until asked for,
+        // then floats over the editor and goes on Esc.
+        QTRY_VERIFY(notes.window->property("sidebarFloats").toBool());
+        QTRY_VERIFY(!sidebar->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "toggleSidebar"));
+        QTRY_VERIFY(sidebar->isVisible());
+        QVERIFY(dismiss->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "closeOverlays"));
+        QTRY_VERIFY(!sidebar->isVisible());
+        QVERIFY(notes.window->property("sidebarVisible").toBool());
+        notes.window->resize(1280, 820);
+        QTRY_VERIFY(sidebar->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void keepsSessionOverridesOutOfWorkspacePreferences() {
         QTemporaryDir original, sample;
         const auto cleanup = qScopeGuard([] {

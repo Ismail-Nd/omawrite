@@ -10,6 +10,10 @@
         <file alias="icons/sort.svg">icons/sort.svg</file>
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>
+        <file>StatusBar.qml</file>
+        <file>Toast.qml</file>
+        <file>icons/chevron-left.svg</file>
+        <file>icons/more.svg</file>
         <file alias="InspectorPanel.qml">InspectorPanel.qml</file>
         <file alias="CommandPalette.qml">CommandPalette.qml</file>
         <file alias="NoteDialog.qml">NoteDialog.qml</file>

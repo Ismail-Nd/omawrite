@@ -2,69 +2,118 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The top bar: the sidebar's button, the open documents as thin tabs, and at
-// the far end the palette and the inspector. A tab is a 24 px pill: 0.14 fill
-// and medium ink for the active one, none and 0.65 ink for the rest, with a
-// close button that shows on hover or while the document has unsaved changes.
+// The top bar (spec §4), 40 px, with no formatting in it: the sidebar's
+// button, back and forward through the notes this window visited, the open
+// notes as pill tabs, then at the far end the Live · Source · Read switch,
+// the right panel's button and the note's ⋯ menu.
+//
+// A tab is a 24 px pill, 180 px wide shrinking to 96: a 0.14 fill and full ink
+// for the active one, none and 0.65 ink for the rest, 0.08 under the pointer.
+// The close × sits in a 16 px circle on hover and on the active tab; a 6 px
+// dot takes its place while the note has unsaved changes, until hovered.
+// When the tabs no longer fit they scroll, and a ⌄ button lists them all.
 Rectangle {
     id: strip
     required property var ui
     required property var workspace
     property bool sidebarOpen: true
     property bool inspectorOpen: false
+    property bool canGoBack: false
+    property bool canGoForward: false
+    property string viewMode: "live"
+    readonly property alias noteMenuAnchor: noteMenuButton
     signal toggleSidebar()
     signal toggleInspector()
-    signal openPalette()
+    signal goBack()
+    signal goForward()
+    signal viewModeRequested(string mode)
+    signal openNoteMenu()
     signal closeTab(int index)
+
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property real fillScale: ui.dark ? 1 : 0.7
 
     color: ui.page
     implicitHeight: ui.barHeight
 
+    component BarButton: OutlineIconButton {
+        iconColor: strip.ui.text
+        radius: strip.ui.radiusSmall
+        fillScale: strip.fillScale
+        implicitWidth: strip.ui.iconButton
+        implicitHeight: strip.ui.iconButton
+        iconSize: strip.ui.iconSize
+        Layout.alignment: Qt.AlignVCenter
+    }
+
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: ui.s(6)
-        anchors.rightMargin: ui.s(6)
-        spacing: ui.s(4)
+        anchors.leftMargin: ui.gap8
+        anchors.rightMargin: ui.gap8
+        spacing: ui.gap4
 
-        OutlineIconButton {
+        BarButton {
             objectName: "sidebarToggle"
-            iconName: "sidebar"; iconColor: ui.text; radius: ui.radiusSmall
-            implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
+            iconName: "sidebar"
             checkedLook: false
-            tooltip: strip.sidebarOpen ? qsTr("Hide sidebar · Ctrl+\\") : qsTr("Show sidebar · Ctrl+\\")
+            tooltip: strip.sidebarOpen ? qsTr("Hide sidebar (Ctrl+\\)") : qsTr("Show sidebar (Ctrl+\\)")
             onClicked: strip.toggleSidebar()
         }
+        BarButton {
+            objectName: "backButton"
+            // The arrows point the way the reader goes, so they swap with the
+            // layout in a right-to-left language.
+            iconName: strip.rightToLeft ? "chevron-right" : "chevron-left"
+            enabled: strip.canGoBack
+            tooltip: qsTr("Back (Alt+Left)")
+            onClicked: strip.goBack()
+        }
+        BarButton {
+            objectName: "forwardButton"
+            iconName: strip.rightToLeft ? "chevron-left" : "chevron-right"
+            enabled: strip.canGoForward
+            tooltip: qsTr("Forward (Alt+Right)")
+            onClicked: strip.goForward()
+        }
+        Item { Layout.preferredWidth: strip.ui.gap4 }
 
         Flickable {
             id: tabScroll
+            objectName: "tabScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: tabRow.width
             clip: true
             interactive: contentWidth > width
             boundsBehavior: Flickable.StopAtBounds
+            readonly property bool overflowing: tabRow.width > width + 1
             Row {
                 id: tabRow
                 height: tabScroll.height
-                spacing: ui.s(2)
+                spacing: strip.ui.gap6
                 Repeater {
                     id: tabs
                     model: strip.workspace
                     delegate: Item {
                         id: tab
+                        objectName: "tab" + index
                         required property int index
                         required property string tabTitle
                         required property bool dirty
                         readonly property bool active: strip.workspace.activeIndex === index
+                        readonly property bool hovered: tabMouse.containsMouse || closeButton.hovered
                         // Shrink from 180 to 96 px as tabs crowd, as Monodrive does.
-                        width: Math.max(ui.s(96), Math.min(ui.s(180), (tabScroll.width - ui.s(30)) / Math.max(1, tabs.count) - ui.s(2)))
+                        width: Math.max(strip.ui.s(96), Math.min(strip.ui.s(180),
+                            (tabScroll.width - strip.ui.s(30)) / Math.max(1, tabs.count) - strip.ui.gap6))
                         height: tabRow.height
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: tab.tabTitle
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
-                            height: ui.s(24)
-                            radius: ui.radiusSmall
-                            color: tab.active ? ui.selected : tabMouse.containsMouse ? ui.hover : "transparent"
+                            height: strip.ui.tabHeight
+                            radius: strip.ui.radiusSmall
+                            color: tab.active ? strip.ui.selected : tab.hovered ? strip.ui.hover : "transparent"
                         }
                         MouseArea {
                             id: tabMouse
@@ -78,38 +127,39 @@ Rectangle {
                         }
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: ui.s(10)
-                            anchors.rightMargin: ui.s(3)
-                            spacing: ui.s(4)
+                            anchors.leftMargin: strip.ui.gap8
+                            anchors.rightMargin: strip.ui.gap4
+                            spacing: strip.ui.gap4
                             Label {
                                 horizontalAlignment: Text.AlignLeft
                                 Layout.fillWidth: true
                                 text: tab.tabTitle.replace(/\.(md|markdown)$/i, "")
-                                color: tab.active ? ui.text : ui.muted
-                                font.family: ui.uiFont
-                                font.pixelSize: ui.small
-                                font.weight: tab.active ? Font.Medium : Font.Normal
+                                color: tab.active ? strip.ui.text : strip.ui.muted
+                                font.family: strip.ui.uiFont
+                                font.pixelSize: strip.ui.small
                                 elide: Text.ElideMiddle
                                 textFormat: Text.PlainText
                             }
                             Item {
-                                Layout.preferredWidth: ui.s(18)
-                                Layout.preferredHeight: ui.s(18)
+                                Layout.preferredWidth: strip.ui.s(16)
+                                Layout.preferredHeight: strip.ui.s(16)
                                 // The unsaved dot gives way to the close button
                                 // under the pointer, so neither moves the name.
                                 Rectangle {
+                                    objectName: "modifiedDot"
                                     anchors.centerIn: parent
-                                    visible: tab.dirty && !tabMouse.containsMouse && !closeButton.hovered
-                                    width: ui.s(6); height: width; radius: width / 2
-                                    color: tab.active ? ui.text : ui.icon
+                                    visible: tab.dirty && !tab.hovered
+                                    width: strip.ui.s(6); height: width; radius: width / 2
+                                    color: tab.active ? strip.ui.text : strip.ui.icon
                                 }
                                 OutlineIconButton {
                                     id: closeButton
                                     anchors.fill: parent
-                                    visible: tabMouse.containsMouse || hovered || (tab.active && !tab.dirty)
-                                    iconName: "close"; iconColor: ui.text; iconSize: ui.s(12)
-                                    radius: ui.radiusSmall
-                                    tooltip: qsTr("Close %1 · Ctrl+W").arg(tab.tabTitle)
+                                    visible: tab.hovered || (tab.active && !tab.dirty)
+                                    iconName: "close"; iconColor: strip.ui.text; iconSize: strip.ui.smallIconSize
+                                    radius: width / 2
+                                    fillScale: strip.fillScale
+                                    tooltip: qsTr("Close %1 (Ctrl+W)").arg(tab.tabTitle)
                                     onClicked: strip.closeTab(tab.index)
                                 }
                             }
@@ -117,10 +167,12 @@ Rectangle {
                     }
                 }
                 OutlineIconButton {
+                    objectName: "newTabButton"
                     anchors.verticalCenter: parent.verticalCenter
-                    iconName: "plus"; iconColor: ui.text; radius: ui.radiusSmall
-                    implicitWidth: ui.s(24); implicitHeight: ui.s(24); iconSize: ui.s(12)
-                    tooltip: qsTr("New tab · Ctrl+N")
+                    iconName: "plus"; iconColor: strip.ui.text; radius: strip.ui.radiusSmall
+                    fillScale: strip.fillScale
+                    implicitWidth: strip.ui.iconButton; implicitHeight: strip.ui.iconButton; iconSize: strip.ui.smallIconSize
+                    tooltip: qsTr("New tab (Ctrl+N)")
                     onClicked: strip.workspace.newTab()
                 }
             }
@@ -133,20 +185,119 @@ Rectangle {
             Connections { target: strip.workspace; function onActiveChanged() { Qt.callLater(tabScroll.revealActive); } }
         }
 
-        OutlineIconButton {
-            objectName: "paletteButton"
-            iconName: "command"; iconColor: ui.text; radius: ui.radiusSmall
-            implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
-            tooltip: qsTr("Commands · Ctrl+Shift+P")
-            onClicked: strip.openPalette()
+        BarButton {
+            id: overflowButton
+            objectName: "tabOverflowButton"
+            visible: tabScroll.overflowing
+            iconName: "chevron-down"
+            iconSize: strip.ui.smallIconSize
+            tooltip: qsTr("All tabs")
+            onClicked: tabMenu.opened ? tabMenu.close() : tabMenu.popup(overflowButton, 0, overflowButton.height + strip.ui.gap4)
         }
-        OutlineIconButton {
+        Menu {
+            id: tabMenu
+            objectName: "tabMenu"
+            Instantiator {
+                model: strip.workspace
+                delegate: MenuItem {
+                    required property int index
+                    required property string tabTitle
+                    required property bool dirty
+                    text: (dirty ? "● " : "") + tabTitle.replace(/\.(md|markdown)$/i, "")
+                    checkable: true
+                    checked: strip.workspace.activeIndex === index
+                    onTriggered: strip.workspace.activeIndex = index
+                }
+                onObjectAdded: function(index, object) { tabMenu.insertItem(index, object); }
+                onObjectRemoved: function(index, object) { tabMenu.removeItem(object); }
+            }
+        }
+
+        Item { Layout.preferredWidth: strip.ui.gap8 }
+
+        // Live · Source · Read: a 24 px track at the button fill with the
+        // chosen segment raised.
+        Rectangle {
+            id: modeSwitch
+            objectName: "viewModeSwitch"
+            Layout.alignment: Qt.AlignVCenter
+            implicitHeight: strip.ui.tabHeight
+            implicitWidth: modeRow.implicitWidth + 2 * strip.ui.gap2
+            radius: strip.ui.radiusSmall
+            color: strip.ui.rest
+            Accessible.role: Accessible.PageTabList
+            Row {
+                id: modeRow
+                anchors.centerIn: parent
+                spacing: 0
+                Repeater {
+                    model: [
+                        { mode: "live", label: qsTr("Live"), key: qsTr("Live preview (Ctrl+E)") },
+                        { mode: "source", label: qsTr("Source"), key: qsTr("Markdown source (Ctrl+E)") },
+                        { mode: "read", label: qsTr("Read"), key: qsTr("Reading view") }
+                    ]
+                    delegate: Rectangle {
+                        id: segment
+                        required property var modelData
+                        objectName: "viewMode_" + modelData.mode
+                        readonly property bool chosen: strip.viewMode === modelData.mode
+                        width: Math.max(strip.ui.s(52), segmentLabel.implicitWidth + 2 * strip.ui.gap8)
+                        height: strip.ui.tabHeight - 2 * strip.ui.gap2
+                        radius: Math.min(strip.ui.radiusSmall, strip.ui.s(3))
+                        color: chosen ? strip.ui.raised : "transparent"
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: modelData.label
+                        Accessible.checked: chosen
+                        // The design language's raised shadow, y 1 blur 2,
+                        // drawn as a one-pixel line under the segment.
+                        Rectangle {
+                            visible: segment.chosen
+                            z: -1
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 1
+                            width: parent.width; height: parent.height
+                            radius: parent.radius
+                            color: Qt.rgba(0, 0, 0, strip.ui.dark ? 0.3 : 0.12)
+                        }
+                        Label {
+                            id: segmentLabel
+                            anchors.centerIn: parent
+                            text: segment.modelData.label
+                            color: segment.chosen || segmentMouse.containsMouse ? strip.ui.text : strip.ui.muted
+                            font.family: strip.ui.uiFont
+                            font.pixelSize: strip.ui.small
+                            font.weight: segment.chosen ? Font.Medium : Font.Normal
+                            textFormat: Text.PlainText
+                        }
+                        MouseArea {
+                            id: segmentMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: strip.viewModeRequested(segment.modelData.mode)
+                        }
+                        ToolTip.visible: segmentMouse.containsMouse
+                        ToolTip.text: modelData.key
+                        ToolTip.delay: 450
+                    }
+                }
+            }
+        }
+
+        Item { Layout.preferredWidth: strip.ui.gap4 }
+
+        BarButton {
             objectName: "inspectorToggle"
-            iconName: "panel-right"; iconColor: ui.text; radius: ui.radiusSmall
-            implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
+            iconName: "panel-right"
             checkedLook: strip.inspectorOpen
-            tooltip: strip.inspectorOpen ? qsTr("Hide inspector · Ctrl+Shift+I") : qsTr("Show inspector · Ctrl+Shift+I")
+            tooltip: strip.inspectorOpen ? qsTr("Hide right panel (Ctrl+Shift+I)") : qsTr("Show right panel (Ctrl+Shift+I)")
             onClicked: strip.toggleInspector()
+        }
+        BarButton {
+            id: noteMenuButton
+            objectName: "noteMenuButton"
+            iconName: "more"
+            tooltip: qsTr("Note menu")
+            onClicked: strip.openNoteMenu()
         }
     }
 }

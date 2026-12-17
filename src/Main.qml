@@ -30,6 +30,64 @@ ApplicationWindow {
     onSidebarVisibleChanged: backend.setUiState("sidebarVisible", sidebarVisible)
     onInspectorVisibleChanged: backend.setUiState("inspectorVisible", inspectorVisible)
     onTypewriterModeChanged: backend.setUiState("typewriterMode", typewriterMode)
+    property string viewMode: backend.uiState("viewMode", "live")
+    onViewModeChanged: backend.setUiState("viewMode", viewMode)
+    property int sidebarSize: backend.uiState("sidebarWidth", theme.sidebarWidth)
+    property var visits: []
+    property int visit: -1
+    function rememberVisit() {
+        if (!current || closingAll) return;
+        const url = current.fileUrl.toString();
+        if (!url || visits[visit] === url) return;
+        visits = visits.slice(0, visit + 1).concat([url]).slice(-100);
+        visit = visits.length - 1;
+    }
+    function navigate(delta) {
+        const target = visit + delta;
+        if (target < 0 || target >= visits.length) return;
+        visit = target;
+        workspace.openFile(visits[target]);
+    }
+    // Whichever document is current and whenever its address arrives (a
+    // note opened into a fresh tab gets it after the tab becomes current),
+    // the binding sees it.
+    readonly property string currentUrl: current ? current.fileUrl.toString() : ""
+    onCurrentUrlChanged: rememberVisit()
+    // Responsive (spec §4): under 1000 px, or when the editor would drop
+    // under 480 px, the right panel floats over the editor; under 820 px the
+    // sidebar does too. Floating, they open from their toggle and close on
+    // Esc, a click outside, or when a note is chosen, and their docked state
+    // is kept for when the window widens again.
+    readonly property bool sidebarFloats: width < theme.s(820)
+    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || focusMode ? 0 : Math.min(sidebarSize, width * 0.36) + 1
+    readonly property bool panelFloats: width < theme.s(1000) || width - sidebarInlineWidth - theme.inspectorWidth < theme.s(480)
+    property bool sidebarOverlayOpen: false
+    property bool panelOverlayOpen: false
+    readonly property bool sidebarShown: !focusMode && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
+    readonly property bool panelShown: !focusMode && (panelFloats ? panelOverlayOpen : inspectorVisible)
+    onSidebarFloatsChanged: sidebarOverlayOpen = false
+    onPanelFloatsChanged: panelOverlayOpen = false
+    function toggleSidebar() {
+        focusMode = false;
+        if (sidebarFloats) { panelOverlayOpen = false; sidebarOverlayOpen = !sidebarOverlayOpen; }
+        else sidebarVisible = !sidebarVisible;
+    }
+    function toggleInspector() {
+        focusMode = false;
+        if (panelFloats) { sidebarOverlayOpen = false; panelOverlayOpen = !panelOverlayOpen; }
+        else inspectorVisible = !inspectorVisible;
+    }
+    function showSidebar() {
+        focusMode = false;
+        if (sidebarFloats) { panelOverlayOpen = false; sidebarOverlayOpen = true; }
+        else sidebarVisible = true;
+    }
+    function showInspector() {
+        focusMode = false;
+        if (panelFloats) { sidebarOverlayOpen = false; panelOverlayOpen = true; }
+        else inspectorVisible = true;
+    }
+    function closeOverlays() { sidebarOverlayOpen = false; panelOverlayOpen = false; }
     property bool closingAll: false
     property bool closeConfirmed: false
     title: (current.modified ? "* " : "") + current.fileName + " — Omawrite"
@@ -100,7 +158,20 @@ ApplicationWindow {
     }
     onActivePaneChanged: Qt.callLater(applyPendingJump)
 
-    function showToast(text) { toast.text = text; toast.open(); toastTimer.restart(); }
+    function showToast(text, undoFn) { toast.show(text, undoFn); }
+    // What the document reports goes to a toast, except the routine news the
+    // status bar already shows: opening, saving, a new file, unsaved changes.
+    Connections {
+        target: window.current
+        function onStatusChanged() {
+            const status = window.current.status;
+            const name = window.current.fileName;
+            if (status === "" || status === qsTr("Unsaved") || status === qsTr("Opened %1").arg(name)
+                    || status === qsTr("Saved %1").arg(name) || status === qsTr("New file %1").arg(name))
+                return;
+            window.showToast(status);
+        }
+    }
 
     function focusEditor() {
         if (activePane) activePane.focusEditor();
@@ -110,7 +181,17 @@ ApplicationWindow {
         else if (!workspace.createEntry(title, false)) errorDialog.show(workspace.status);
     }
     function runCommand(id) {
+        if (id.startsWith("insert-")) {
+            if (activePane) activePane.insertBlock(id.slice(7));
+            return;
+        }
         switch (id) {
+        case "switch": commandSheet.show("notes"); break;
+        case "palette": commandSheet.show("commands"); break;
+        case "toggle-source": viewMode = viewMode === "live" ? "source" : "live"; break;
+        case "read": viewMode = viewMode === "read" ? "live" : "read"; break;
+        case "back": navigate(-1); break;
+        case "forward": navigate(1); break;
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
         case "new-tab": workspace.newTab(); break;
@@ -122,14 +203,15 @@ ApplicationWindow {
         case "choose-folder": folderDialog.open(); break;
         case "find": if (activePane) activePane.openSearch(false); break;
         case "replace": if (activePane) activePane.openSearch(true); break;
-        case "search-notes": sidebarVisible = true; focusMode = false; Qt.callLater(sidebar.focusSearch); break;
-        case "sidebar": sidebarVisible = !sidebarVisible; break;
-        case "inspector": inspectorVisible = !inspectorVisible; break;
+        case "search-notes": showSidebar(); Qt.callLater(sidebar.focusSearch); break;
+        case "sidebar": toggleSidebar(); break;
+        case "inspector": toggleInspector(); break;
         case "focus": focusMode = !focusMode; break;
         case "typewriter": typewriterMode = !typewriterMode; break;
         case "fullscreen": toggleFullScreen(); break;
         case "pin": if (library && library.currentPath !== "") library.setPinned(library.currentPath, !library.currentPinned); break;
-        case "rename": if (library && library.currentPath !== "") renameDialog.ask(library.currentPath, current.fileName.replace(/\.(md|markdown)$/i, "")); break;
+        case "rename": if (sidebar.visible && sidebar.beginRename()) break;
+            if (library && library.currentPath !== "") renameDialog.ask(library.currentPath, current.fileName.replace(/\.(md|markdown)$/i, "")); break;
         case "trash": if (library && library.currentPath !== "") trashDialog.ask(library.currentPath, current.fileName); break;
         case "export-html": exportDialog.ask("html"); break;
         case "export-pdf": exportDialog.ask("pdf"); break;
@@ -144,43 +226,12 @@ ApplicationWindow {
         case "quit": window.close(); break;
         }
     }
-    readonly property var commands: {
-        const hasLibrary = library !== null;
-        const hasNote = hasLibrary && library.currentPath !== "";
-        return [
-            { id: "new-note", title: qsTr("New note"), shortcut: "", enabled: workspace.folder.toString() !== "" },
-            { id: "daily", title: qsTr("Open today's note"), shortcut: "Ctrl+Shift+D", enabled: hasLibrary && workspace.folder.toString() !== "" },
-            { id: "new-tab", title: qsTr("New tab"), shortcut: "Ctrl+N" },
-            { id: "open", title: qsTr("Open file…"), shortcut: "Ctrl+O" },
-            { id: "save", title: qsTr("Save"), shortcut: "Ctrl+S" },
-            { id: "save-as", title: qsTr("Save as…"), shortcut: "Ctrl+Shift+S" },
-            { id: "close-tab", title: qsTr("Close tab"), shortcut: "Ctrl+W" },
-            { id: "search-notes", title: qsTr("Search all notes"), shortcut: "Ctrl+Shift+E" },
-            { id: "find", title: qsTr("Find in note"), shortcut: "Ctrl+F" },
-            { id: "replace", title: qsTr("Find and replace"), shortcut: "Ctrl+H" },
-            { id: "pin", title: hasLibrary && library.currentPinned ? qsTr("Unpin note") : qsTr("Pin note"), shortcut: "", enabled: hasNote },
-            { id: "rename", title: qsTr("Rename note…"), shortcut: "F2", enabled: hasNote },
-            { id: "trash", title: qsTr("Move note to trash…"), shortcut: "", enabled: hasNote },
-            { id: "new-folder", title: qsTr("New folder"), shortcut: "", enabled: workspace.folder.toString() !== "" },
-            { id: "choose-folder", title: qsTr("Choose notes folder…"), shortcut: "Ctrl+Shift+O" },
-            { id: "sidebar", title: sidebarVisible ? qsTr("Hide sidebar") : qsTr("Show sidebar"), shortcut: "Ctrl+\\" },
-            { id: "inspector", title: inspectorVisible ? qsTr("Hide inspector") : qsTr("Show inspector"), shortcut: "Ctrl+Shift+I" },
-            { id: "focus", title: focusMode ? qsTr("Leave focus mode") : qsTr("Focus mode"), shortcut: "Ctrl+Shift+F" },
-            { id: "typewriter", title: typewriterMode ? qsTr("Turn off typewriter scrolling") : qsTr("Turn on typewriter scrolling"), shortcut: "" },
-            { id: "fullscreen", title: qsTr("Full screen"), shortcut: "F11" },
-            { id: "export-html", title: qsTr("Export as HTML…"), shortcut: "", enabled: hasLibrary },
-            { id: "export-pdf", title: qsTr("Export as PDF…"), shortcut: "", enabled: hasLibrary },
-            { id: "print", title: qsTr("Print…"), shortcut: "Ctrl+Alt+P" },
-            { id: "copy-html", title: qsTr("Copy as HTML"), shortcut: "Ctrl+Shift+C" },
-            { id: "font", title: qsTr("Choose font…"), shortcut: "" },
-            { id: "bigger", title: qsTr("Increase text size"), shortcut: "Ctrl+=" },
-            { id: "smaller", title: qsTr("Decrease text size"), shortcut: "Ctrl+-" },
-            { id: "reset-size", title: qsTr("Reset text size"), shortcut: "Ctrl+0" },
-            { id: "new-window", title: qsTr("New window"), shortcut: "Ctrl+Shift+N" },
-            { id: "shortcuts", title: qsTr("Keyboard shortcuts"), shortcut: "F1" },
-            { id: "quit", title: qsTr("Quit"), shortcut: "Ctrl+Q" }
-        ];
-    }
+    CommandRegistry { id: registry; host: window }
+    readonly property var commands: registry.entries
+    Shortcut { sequence: "Alt+Left"; onActivated: navigate(-1) }
+    Shortcut { sequence: "Alt+Right"; onActivated: navigate(1) }
+    Shortcut { sequence: "Ctrl+E"; onActivated: runCommand("toggle-source") }
+    Shortcut { sequence: "Ctrl+Shift+R"; onActivated: runCommand("read") }
 
     onClosing: function(event) {
         if (closeConfirmed) return;
@@ -193,8 +244,13 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + 1) % documents.count }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + documents.count - 1) % documents.count }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: folderDialog.open() }
-    Shortcut { sequence: "Ctrl+\\"; onActivated: { focusMode = false; sidebarVisible = !sidebarVisible; } }
-    Shortcut { sequence: "Ctrl+Shift+I"; onActivated: { focusMode = false; inspectorVisible = !inspectorVisible; } }
+    Shortcut { sequence: "Ctrl+\\"; onActivated: toggleSidebar() }
+    Shortcut { sequences: ["Ctrl+Shift+B", "Ctrl+Shift+I"]; onActivated: toggleInspector() }
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.sidebarOverlayOpen || window.panelOverlayOpen
+        onActivated: { window.closeOverlays(); window.focusEditor(); }
+    }
     Shortcut { sequence: "Ctrl+Shift+F"; onActivated: focusMode = !focusMode }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: backend.newWindow() }
     Shortcut { sequence: "Ctrl+P"; onActivated: commandSheet.show("notes") }
@@ -308,58 +364,26 @@ ApplicationWindow {
         }
     }
 
-    Menu {
-        id: noteMenu
-        property var note: ({})
-        MenuItem {
-            text: noteMenu.note.pinned ? qsTr("Unpin") : qsTr("Pin")
-            enabled: window.library !== null
-            onTriggered: window.library.setPinned(noteMenu.note.path, !noteMenu.note.pinned)
-        }
-        MenuItem {
-            text: qsTr("Open in new tab")
-            onTriggered: window.workspace.newTab(noteMenu.note.url)
-        }
-        MenuItem {
-            text: qsTr("Rename…")
-            enabled: window.library !== null
-            onTriggered: renameDialog.ask(noteMenu.note.path, noteMenu.note.title)
-        }
-        MenuSeparator {}
-        MenuItem {
-            text: qsTr("Move to trash…")
-            enabled: window.library !== null
-            onTriggered: trashDialog.ask(noteMenu.note.path, noteMenu.note.title)
-        }
+    Toast {
+        id: toast
+        ui: theme
+        centerX: centerColumn.x + centerColumn.width / 2
+        bottomY: window.height - (statusBar.visible ? statusBar.height : 0)
     }
 
-    // A 36 px toast above the status bar says what just happened, past tense,
-    // and goes by itself.
-    Popup {
-        id: toast
-        property string text
-        objectName: "toast"
-        modal: false
-        focus: false
-        closePolicy: Popup.NoAutoClose
-        x: Math.round((window.width - width) / 2)
-        y: window.height - height - theme.statusHeight - theme.s(12)
-        height: theme.s(36)
-        padding: 0
-        leftPadding: theme.s(14)
-        rightPadding: theme.s(14)
-        enter: Transition {}
-        exit: Transition {}
-        background: Rectangle { color: theme.floating; radius: theme.radiusCard; border.color: theme.outline }
-        contentItem: Label {
-            text: toast.text
-            color: theme.text
-            font.family: theme.uiFont
-            font.pixelSize: theme.body
-            verticalAlignment: Text.AlignVCenter
-            textFormat: Text.PlainText
+    Menu {
+        id: actionsMenu
+        objectName: "noteActions"
+        Repeater {
+            model: ["save", "save-as", "open", "rename", "pin", "font", "export-html", "export-pdf", "palette", "shortcuts"]
+            delegate: MenuItem {
+                required property string modelData
+                readonly property var entry: window.commands.find(c => c.id === modelData)
+                text: entry.title
+                enabled: entry.enabled !== false
+                onTriggered: window.runCommand(modelData)
+            }
         }
-        Timer { id: toastTimer; interval: 3000; onTriggered: toast.close() }
     }
 
     CommandPalette {
@@ -372,17 +396,173 @@ ApplicationWindow {
         containerWidth: window.width
         containerHeight: window.height
         onOpenUrl: function(url) { window.workspace.openFile(url); }
-        onCommandTriggered: function(id) { window.runCommand(id); }
+        onCommandTriggered: function(id) { Qt.callLater(window.runCommand, id); }
+        onHeadingRequested: function(position) { window.activePane.jumpTo(position); }
+        onTagRequested: function(tag) { window.showSidebar(); sidebar.showTag(tag); }
         onCreateNote: function(title) { window.createNote(title); }
         onClosed: Qt.callLater(window.focusEditor)
     }
 
-    RowLayout {
+    Item {
+        id: body
         anchors.fill: parent
-        spacing: 0
         // Right-to-left languages read the whole window mirrored.
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            Item {
+                id: sidebarSlot
+                visible: window.sidebarShown && !window.sidebarFloats
+                Layout.preferredWidth: sidebar.width
+                Layout.fillHeight: true
+            }
+            Rectangle {
+                visible: sidebarSlot.visible
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: resize.containsMouse ? theme.accent : theme.hairline
+                z: 2
+                MouseArea {
+                    id: resize
+                    anchors.centerIn: parent
+                    width: 7
+                    height: parent.height
+                    hoverEnabled: true
+                    cursorShape: Qt.SplitHCursor
+                    property real origin
+                    onPressed: mouse => origin = mapToItem(window.contentItem, mouse.x, 0).x
+                    onPositionChanged: mouse => {
+                        if (!pressed) return;
+                        const x = mapToItem(window.contentItem, mouse.x, 0).x;
+                        const direction = Qt.application.layoutDirection === Qt.RightToLeft ? -1 : 1;
+                        window.sidebarSize = Math.max(theme.s(200), Math.min(theme.s(420), sidebar.width + direction * (x - origin)));
+                        origin = x;
+                    }
+                    onReleased: backend.setUiState("sidebarWidth", window.sidebarSize)
+                    onDoubleClicked: { window.sidebarSize = theme.sidebarWidth; backend.setUiState("sidebarWidth", window.sidebarSize); }
+                }
+            }
+
+            ColumnLayout {
+                id: centerColumn
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 0
+                TabStrip {
+                    id: tabStrip
+                    objectName: "topBar"
+                    ui: theme
+                    workspace: window.workspace
+                    visible: !window.focusMode
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    sidebarOpen: window.sidebarShown
+                    inspectorOpen: window.panelShown
+                    onToggleSidebar: window.toggleSidebar()
+                    onToggleInspector: window.toggleInspector()
+                    viewMode: window.viewMode
+                    onViewModeRequested: mode => window.viewMode = mode
+                    canGoBack: window.visit > 0
+                    canGoForward: window.visit + 1 < window.visits.length
+                    onGoBack: window.navigate(-1)
+                    onGoForward: window.navigate(1)
+                    onOpenNoteMenu: actionsMenu.popup(noteMenuAnchor, noteMenuAnchor.width - actionsMenu.width, noteMenuAnchor.height)
+                    onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
+                }
+                Rectangle { visible: tabStrip.visible; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Repeater {
+                        id: documents
+                        objectName: "documents"
+                        model: workspace
+                        delegate: DocumentPane {
+                            required property var document
+                            required property int index
+                            anchors.fill: parent
+                            backend: document
+                            hostWindow: window
+                            workspace: window.workspace
+                            ui: theme
+                            tabIndex: index
+                            chromeHidden: window.focusMode
+                            typewriter: window.typewriterMode
+                            visible: workspace.activeIndex === index
+                            onCloseReady: window.finishTabClose(index)
+                        }
+                    }
+                }
+                StatusBar {
+                    id: statusBar
+                    objectName: "statusBar"
+                    visible: !window.focusMode
+                    Layout.fillWidth: true
+                    ui: theme
+                    current: window.current
+                    pane: window.activePane
+                    library: window.library
+                    workspace: window.workspace
+                    viewMode: window.viewMode
+                    typewriter: window.typewriterMode
+                    saveFailed: !!(pane && pane.saveFailed)
+                    onRetrySave: window.current.save()
+                    onLinksClicked: window.showInspector()
+                    onFolderClicked: folderPath => { window.showSidebar(); sidebar.revealFolder(folderPath); }
+                }
+            }
+
+            Rectangle { visible: panelSlot.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
+            Item {
+                id: panelSlot
+                visible: window.panelShown && !window.panelFloats
+                Layout.preferredWidth: inspector.width
+                Layout.fillHeight: true
+            }
+        }
+
+        // A click outside a floating panel closes it.
+        MouseArea {
+            objectName: "overlayDismiss"
+            anchors.fill: parent
+            z: 10
+            visible: (window.sidebarShown && window.sidebarFloats) || (window.panelShown && window.panelFloats)
+            onPressed: window.closeOverlays()
+        }
+        // Floating, a panel lifts on the Popover look: an outline on its
+        // open edge and a shadow band past it.
+        Rectangle {
+            z: 11
+            visible: sidebar.visible && window.sidebarFloats
+            anchors.left: sidebar.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: theme.s(12)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, theme.shadowPopover.opacity) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+            Rectangle { width: 1; height: parent.height; color: theme.outline }
+        }
+        Rectangle {
+            z: 11
+            visible: inspector.visible && window.panelFloats
+            anchors.right: inspector.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: theme.s(12)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, theme.shadowPopover.opacity) }
+            }
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.outline }
+        }
 
         NotesSidebar {
             id: sidebar
@@ -391,67 +571,22 @@ ApplicationWindow {
             workspace: window.workspace
             library: window.library
             current: window.current
-            visible: window.sidebarVisible && !window.focusMode
-            Layout.preferredWidth: Math.min(theme.sidebarWidth, window.width * 0.3)
-            Layout.fillHeight: true
-            onOpenUrl: function(url) { window.workspace.openFile(url); }
-            onOpenAt: function(url, position) { window.openAt(url, position); }
+            visible: window.sidebarShown
+            z: window.sidebarFloats ? 11 : 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: window.sidebarFloats ? Math.min(window.sidebarSize, window.width - theme.s(64))
+                                        : Math.min(window.sidebarSize, window.width * 0.36)
+            onSettingsRequested: window.runCommand("font")
+            onOpenUrl: function(url) { window.sidebarOverlayOpen = false; window.workspace.openFile(url); }
+            onOpenAt: function(url, position) { window.sidebarOverlayOpen = false; window.openAt(url, position); }
             onChooseFolder: folderDialog.open()
             onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
             onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
-            onNoteMenuRequested: function(note, anchor, x, y) {
-                noteMenu.note = note;
-                noteMenu.popup(anchor, x, y);
-            }
             onDismissed: window.focusEditor()
         }
-        Rectangle { visible: sidebar.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 0
-            TabStrip {
-                id: tabStrip
-                ui: theme
-                workspace: window.workspace
-                visible: !window.focusMode
-                Layout.fillWidth: true
-                Layout.preferredHeight: implicitHeight
-                sidebarOpen: window.sidebarVisible
-                inspectorOpen: window.inspectorVisible
-                onToggleSidebar: window.sidebarVisible = !window.sidebarVisible
-                onToggleInspector: window.inspectorVisible = !window.inspectorVisible
-                onOpenPalette: commandSheet.show("commands")
-                onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
-            }
-            Rectangle { visible: tabStrip.visible; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Repeater {
-                    id: documents
-                    objectName: "documents"
-                    model: workspace
-                    delegate: DocumentPane {
-                        required property var document
-                        required property int index
-                        anchors.fill: parent
-                        backend: document
-                        hostWindow: window
-                        workspace: window.workspace
-                        ui: theme
-                        tabIndex: index
-                        chromeHidden: window.focusMode
-                        typewriter: window.typewriterMode
-                        visible: workspace.activeIndex === index
-                        onCloseReady: window.finishTabClose(index)
-                    }
-                }
-            }
-        }
-
-        Rectangle { visible: inspector.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
         InspectorPanel {
             id: inspector
             objectName: "inspector"
@@ -460,13 +595,15 @@ ApplicationWindow {
             library: window.library
             pane: window.activePane
             folderPath: window.workspace.folderPath
-            // It takes its width from the editor, and stays out of a window
-            // too narrow to keep a comfortable column beside it.
-            visible: window.inspectorVisible && !window.focusMode && window.width >= 900
-            Layout.preferredWidth: theme.inspectorWidth
-            Layout.fillHeight: true
+            // Docked beside the editor, or floating over it in a narrow window.
+            visible: window.panelShown
+            z: window.panelFloats ? 11 : 0
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Math.min(theme.inspectorWidth, window.width - theme.s(64))
             onOpenUrl: function(url) { window.workspace.openFile(url); }
-            onClose: window.inspectorVisible = false
+            onClose: { if (window.panelFloats) window.panelOverlayOpen = false; else window.inspectorVisible = false; }
         }
     }
     Component.onCompleted: {

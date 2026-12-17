@@ -10,11 +10,12 @@ Item {
     property string iconName
     property color iconColor: "#666666"
     property string tooltip
+    property int iconSize: 14
 
     signal clicked()
 
-    width: 16
-    height: 16
+    width: iconSize + 2
+    height: iconSize + 2
 
     Accessible.role: Accessible.Button
     Accessible.name: tooltip
@@ -24,8 +25,8 @@ Item {
 
     OutlineIcon {
         anchors.centerIn: parent
-        width: 14
-        height: 14
+        width: control.iconSize
+        height: control.iconSize
         name: control.iconName
         color: control.iconColor
         opacity: !control.enabled ? 0.3 : hitArea.containsMouse ? 1 : 0.85
@@ -34,8 +35,8 @@ Item {
     MouseArea {
         id: hitArea
         anchors.centerIn: parent
-        width: 28
-        height: 28
+        width: control.iconSize * 2
+        height: control.iconSize * 2
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: control.clicked()
