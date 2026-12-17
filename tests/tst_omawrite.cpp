@@ -576,6 +576,8 @@ private slots:
         QCOMPARE(editor->property("selectionStart").toInt(), start);
         editor->setProperty("cursorPosition", start);
         const auto click = [&notes](QQuickItem *item) {
+            // Undo rebuilds the Flow's delegates before Qt lays them out.
+            item->parentItem()->ensurePolished();
             QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
                               item->mapToScene(item->boundingRect().center()).toPoint());
         };
@@ -602,7 +604,6 @@ private slots:
         QCOMPARE(editor->property("cursorPosition").toInt(), 1);
         notes.window->setProperty("viewMode", "live");
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), published.indexOf("# Garden"));
-        QTRY_VERIFY(chip("tags")->x() > 0);
         click(chip("tags"));
         QTRY_VERIFY(value->hasActiveFocus());
         value->setProperty("text", "seeds");
@@ -610,8 +611,16 @@ private slots:
         QTRY_COMPARE(text(), QByteArray(published).replace("plants]", "plants, seeds]"));
         QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(text(), published);
+        click(chip("done"));
+        QTRY_VERIFY(notes.window->activeFocusItem() && notes.window->activeFocusItem()->objectName() == "propertyCheckbox");
+        QTest::keyClick(notes.window, Qt::Key_Space);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QByteArray(published).replace("false", "true"));
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(text(), published);
         click(chip("due"));
         QTRY_VERIFY(value->hasActiveFocus());
+        QCOMPARE(value->property("text").toString(), "2027-05-01");
         QTest::keyClick(notes.window, Qt::Key_Escape);
         QTRY_VERIFY(editor->hasActiveFocus());
         QCOMPARE(text(), published);
