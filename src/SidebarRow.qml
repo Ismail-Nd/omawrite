@@ -69,8 +69,8 @@ Item {
         }
         OutlineIcon {
             visible: row.iconName !== ""
-            Layout.preferredWidth: ui.iconSize
-            Layout.preferredHeight: ui.iconSize
+            Layout.preferredWidth: ui.s(16)
+            Layout.preferredHeight: ui.s(16)
             name: row.iconName
             color: row.current ? ui.accent : ui.text
             opacity: row.current ? 1 : 0.55

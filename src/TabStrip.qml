@@ -107,7 +107,7 @@ Rectangle {
                                     id: closeButton
                                     anchors.fill: parent
                                     visible: tabMouse.containsMouse || hovered || (tab.active && !tab.dirty)
-                                    iconName: "close"; iconColor: ui.text; iconSize: ui.s(9)
+                                    iconName: "close"; iconColor: ui.text; iconSize: ui.s(12)
                                     radius: ui.radiusSmall
                                     tooltip: qsTr("Close %1 · Ctrl+W").arg(tab.tabTitle)
                                     onClicked: strip.closeTab(tab.index)

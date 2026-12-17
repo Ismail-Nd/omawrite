@@ -170,7 +170,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.leftMargin: ui.s(8)
                 anchors.verticalCenter: parent.verticalCenter
-                width: ui.s(13); height: ui.s(13)
+                width: ui.iconSize; height: ui.iconSize
                 name: "search"; color: ui.text; opacity: 0.55
             }
             TextInput {
@@ -229,7 +229,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: searchField.text.length > 0
                 width: visible ? ui.s(24) : ui.s(6); height: ui.s(24)
-                iconName: "close"; iconColor: ui.text; iconSize: ui.s(10)
+                iconName: "close"; iconColor: ui.text; iconSize: ui.s(12)
                 tooltip: qsTr("Clear search")
                 onClicked: searchField.text = ""
             }

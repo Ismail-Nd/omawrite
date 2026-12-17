@@ -37,8 +37,8 @@ Item {
         }
         OutlineIcon {
             visible: heading.actionIcon === ""
-            Layout.preferredWidth: ui.s(10)
-            Layout.preferredHeight: ui.s(10)
+            Layout.preferredWidth: ui.s(12)
+            Layout.preferredHeight: ui.s(12)
             name: heading.open ? "chevron-down" : "chevron-right"
             color: ui.text
             opacity: headingMouse.containsMouse ? 0.65 : 0.3
@@ -48,7 +48,7 @@ Item {
             visible: heading.actionIcon !== ""
             iconName: heading.actionIcon
             iconColor: ui.text
-            iconSize: ui.s(10)
+            iconSize: ui.s(12)
             implicitWidth: ui.s(22); implicitHeight: ui.s(22)
             radius: ui.radiusSmall
             tooltip: heading.actionTooltip

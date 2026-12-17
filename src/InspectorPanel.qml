@@ -72,7 +72,7 @@ Rectangle {
             }
             OutlineIconButton {
                 iconName: "close"; iconColor: ui.text; radius: ui.radiusSmall
-                implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.s(11)
+                implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
                 tooltip: qsTr("Hide inspector · Ctrl+Shift+I")
                 onClicked: inspector.close()
             }

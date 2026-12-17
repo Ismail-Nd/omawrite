@@ -59,6 +59,19 @@ Popup {
     }
 
     property var rows: []
+    // The icon each command shows in the list; one not named here shows the
+    // command line glyph.
+    readonly property var commandIcons: ({
+        "new-note": "file-plus", "daily": "calendar", "new-tab": "plus", "open": "folder-open",
+        "save": "save", "save-as": "save", "close-tab": "close", "search-notes": "search",
+        "find": "search", "replace": "replace", "pin": "pin", "rename": "edit", "trash": "trash",
+        "new-folder": "folder-plus", "choose-folder": "folder", "sidebar": "sidebar",
+        "inspector": "panel-right", "focus": "focus", "typewriter": "typewriter",
+        "fullscreen": "fullscreen", "export-html": "export", "export-pdf": "export", "print": "print",
+        "copy-html": "copy", "font": "font", "bigger": "zoom-in", "smaller": "zoom-out",
+        "reset-size": "text-size", "new-window": "window", "shortcuts": "keyboard", "quit": "quit"
+    })
+    function commandIcon(id) { return commandIcons[id] !== undefined ? commandIcons[id] : "command"; }
     function refresh() {
         const q = field.text.trim();
         let out = [];
@@ -208,9 +221,9 @@ Popup {
                     anchors.rightMargin: sheet.ui.s(16)
                     spacing: sheet.ui.s(8)
                     OutlineIcon {
-                        Layout.preferredWidth: sheet.ui.iconSize
-                        Layout.preferredHeight: sheet.ui.iconSize
-                        name: row.modelData.kind === "note" ? "file" : row.modelData.kind === "create" ? "plus" : "command"
+                        Layout.preferredWidth: sheet.ui.s(16)
+                        Layout.preferredHeight: sheet.ui.s(16)
+                        name: row.modelData.kind === "note" ? "file" : row.modelData.kind === "create" ? "file-plus" : sheet.commandIcon(row.modelData.id)
                         color: row.isCurrent ? sheet.ui.accentForeground : sheet.ui.text
                         opacity: row.isCurrent ? 1 : 0.55
                     }
