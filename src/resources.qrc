@@ -2,6 +2,13 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="UiTokens.qml">UiTokens.qml</file>
+        <file>themes/ink.json</file>
+        <file>themes/paper.json</file>
+        <file>themes/dusk.json</file>
+        <file>themes/moss.json</file>
+        <file>themes/ember.json</file>
+        <file>themes/glacier.json</file>
+        <file>themes/graphite.json</file>
         <file alias="SidebarRow.qml">SidebarRow.qml</file>
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
         <file alias="SidebarTabs.qml">SidebarTabs.qml</file>
