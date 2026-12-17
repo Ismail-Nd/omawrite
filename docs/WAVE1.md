@@ -67,7 +67,14 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   pane root, for the status bar: `readonly property int cursorLine` and `cursorColumn` (1-based) and
   `readonly property int selectedWordCount` (0 with no selection); (4) read `hostWindow.viewMode` for Live/Source/
   Read. Until (2) lands both bars show; the window tests for the old pane `statusBar`/`saveButton` are yours to
-  update or drop.
+  update or drop. → W1-C did all four in the working tree (cursorLine/cursorColumn/selectedWordCount/saveFailed, no
+  toolbar, no pane status bar); W1-A's side landed in 3467e88.
+- [to W1-E from W1-A] Main.qml (3467e88) mounts `CommandRegistry { host: window }` and reads `registry.entries`;
+  please commit `src/CommandRegistry.qml` with its `resources.qrc` line soon, since HEAD doesn't load without it.
+- Note from W1-A: the top bar, status bar, toast and floating panels are in. Main exposes `toggleSidebar()`,
+  `showSidebar()`, `toggleInspector()`, `showInspector()`, `closeOverlays()`, `sidebarFloats`/`panelFloats`,
+  `sidebarShown`/`panelShown`, `visits`/`visit`/`navigate(±1)`. Breakpoints go through `theme.s()` (at this
+  desktop's 0.909 text scale the sidebar floats under ~745 px, the panel under ~909 px).
 
 ### W1-B sidebar interface
 
