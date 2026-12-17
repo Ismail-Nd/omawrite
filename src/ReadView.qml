@@ -14,9 +14,18 @@ Flickable {
     property int revision: 0
     readonly property int base: compact ? ui.small : pane.editorFontPixelSize
     readonly property int inset: compact ? ui.gap12 : pane.scaledSize(48)
-    readonly property var page: {
+    RenderService {
+        id: formulae
+        source: reader.compact ? reader.preview.text : reader.pane.textEdit.text
+        readonly property var colors: [reader.ui.text, reader.ui.accent, reader.ui.page]
+        onColorsChanged: theme(colors[0], colors[1], colors[2])
+    }
+    readonly property string formulaSource: formulae.masked
+    readonly property var page: formulae.expand(renderPage, base, Math.max(1, body.width),
+                                               Math.max(1, height * .7), formulae.revision)
+    readonly property var renderPage: {
         return renderer.render(pane.library, compact ? preview.url : pane.backend.fileUrl,
-            compact ? preview.text : pane.textEdit.text, {
+            formulaSource, {
                 revision: revision, size: base, width: Math.round(body.width), maxHeight: Math.round(height * .7),
                 lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
                     && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),

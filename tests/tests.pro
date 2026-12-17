@@ -3,6 +3,8 @@ CONFIG += testcase c++17
 TEMPLATE = app
 TARGET = tst_omawrite
 include(../src/render/worker.pri)
+HEADERS += ../src/renderservice.h
+SOURCES += ../src/renderservice.cpp
 
 INCLUDEPATH += ../src
 SOURCES += \

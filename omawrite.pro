@@ -3,6 +3,8 @@ QT += core gui concurrent widgets printsupport qml quick quickcontrols2 quickdia
 CONFIG += c++17 release
 TARGET = omawrite
 include(src/render/worker.pri)
+HEADERS += src/renderservice.h
+SOURCES += src/renderservice.cpp
 TEMPLATE = app
 
 HEADERS += \
