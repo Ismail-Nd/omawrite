@@ -1,34 +1,36 @@
 import QtQuick
+import Omawrite.Editor 1.0
 
 // All chrome dimensions use the interface scale. Document text and zoom
 // use the backend's independent text scale.
 QtObject {
     id: tokens
 
-    readonly property var appearance: typeof backend !== "undefined" && backend.appearance
-                                      ? backend.appearance : null
-    readonly property real windowAlpha: appearance ? 1 - appearance.transparency / 100 : 1
-    readonly property bool grain: appearance ? appearance.grain : false
-    readonly property string sidebarStyle: appearance ? appearance.sidebarStyle : "classic"
+    objectName: "uiTokens"
+    readonly property ThemeStore appearance: ThemeStore { source: typeof backend !== "undefined" ? backend : null }
+    readonly property var colors: appearance.colors
+    readonly property real windowAlpha: 1 - appearance.transparency / 100
+    readonly property bool grain: appearance.grain
+    readonly property string sidebarStyle: appearance.sidebarStyle
     // A shaded desk separates the islands even on a completely opaque window.
     readonly property color deskColor: withAlpha(Qt.tint(background,
         Qt.rgba(0, 0, 0, dark ? 0.26 : 0.055)), windowAlpha)
     readonly property color islandFillTranslucent: withAlpha(islandFill, 0.68 + windowAlpha * 0.32)
     readonly property color sidebarFill: islandFillTranslucent
 
-    property color background: "#101010"
-    property color foreground: "#eeeeee"
-    property color accent: "#5584aa"
+    property color background: colors.background || "#101010"
+    property color foreground: colors.foreground || "#eeeeee"
+    property color accent: colors.accent || "#5584aa"
     // Omarchy's selection_background; the keys-here selection fill. Falls
     // back to a strong ink fill when the theme has none.
-    property color selectionColor: Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, 0.2))
+    property color selectionColor: colors.selection || Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, 0.2))
     // The theme's blue (color4), for uppercase section labels.
-    property color blue: accent
+    property color blue: colors.color4 || colors.blue || accent
     // Ink on the accent: dark on a light accent, white on a dark one, since
     // a fixed white label is unreadable on a light accent.
     readonly property color accentForeground: (0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b) > 0.6 ? "#111111" : "#ffffff"
-    property color danger: "#e06c75"
-    property bool dark: true
+    property color danger: colors.red || colors.color1 || "#e06c75"
+    property bool dark: appearance.dark
     readonly property bool light: !dark
     property real textScale: 1
     // Hyprland's window rounding; 0 on Omarchy's default, so corners stay

@@ -83,12 +83,12 @@ Item {
         return out;
     }
 
-    readonly property bool darkMode: backend.darkMode
-    readonly property color pageColor: backend.themeBackground
-    readonly property color textColor: backend.themeForeground
+    readonly property bool darkMode: ui.dark
+    readonly property color pageColor: ui.page
+    readonly property color textColor: ui.text
     readonly property color mutedColor: ui.icon
-    readonly property color selectionFill: backend.themeSelection
-    readonly property color selectionTextColor: backend.themeSelectionForeground
+    readonly property color selectionFill: ui.selection
+    readonly property color selectionTextColor: ui.colors.selection_foreground || ui.text
     // The desktop's text size knob (GNOME's text-scaling-factor, which
     // `omarchy display text size` drives) anchored so its 12px default leaves
     // the app at the sizes it was designed around, times the user's own
@@ -365,7 +365,7 @@ Item {
         textScale: win.textScale
         textColor: win.textColor
         strongTextColor: win.textColor
-        activeButtonColor: backend.themeAccent
+        activeButtonColor: win.ui.accent
         containerWidth: win.width
         containerHeight: win.height
 
@@ -395,7 +395,7 @@ Item {
         textScale: win.textScale
         textColor: win.textColor
         strongTextColor: win.textColor
-        activeButtonColor: backend.themeAccent
+        activeButtonColor: win.ui.accent
         containerWidth: win.width
         containerHeight: win.height
 
@@ -413,14 +413,14 @@ Item {
         darkMode: win.darkMode
         textScale: win.textScale
         textColor: win.textColor
-        activeButtonColor: backend.themeAccent
+        activeButtonColor: win.ui.accent
         containerWidth: win.width
         containerHeight: win.height
     }
 
     // Callout types (redesign spec §7.3): the theme's palette colour and an icon.
     function paletteColor(index, fallback) {
-        const colors = backend.themeColors || {};
+        const colors = ui.colors;
         const value = colors["color" + index];
         return value ? value : fallback;
     }
@@ -1892,6 +1892,7 @@ Item {
 
                 Component.onCompleted: {
                     backend.attachDocument(textDocument);
+                    win.ui.appearance.attach(backend, textDocument);
                     decorations.attach(textDocument);
                     yaml.attach(textDocument);
                     if (win.visible) forceActiveFocus();

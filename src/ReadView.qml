@@ -20,7 +20,7 @@ Flickable {
                 revision: revision, size: base, width: Math.round(body.width), maxHeight: Math.round(height * .7),
                 lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
                     && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),
-                palette: pane.backend.themeColors, foreground: ui.text, background: ui.page,
+                palette: ui.colors, foreground: ui.text, background: ui.page,
                 light: ui.light, accent: ui.accent, attachments: host.attachmentsFolder || pane.backend.uiState("attachmentsFolder", "attachments"),
                 folds: folds
             })

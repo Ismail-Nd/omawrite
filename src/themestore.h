@@ -47,6 +47,7 @@ public:
     QVariantMap colors() const { return m_colors; }
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
     Q_INVOKABLE void restoreDefaults();
+    Q_INVOKABLE QUrl grainTile() const;
     Q_INVOKABLE void attach(Backend *document, QObject *quickDocument);
 
 signals:

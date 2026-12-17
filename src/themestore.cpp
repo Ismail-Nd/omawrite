@@ -1,6 +1,9 @@
 #include "themestore.h"
 #include "markdownhighlighter.h"
 
+#include <QBuffer>
+#include <QImage>
+#include <QRandomGenerator>
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
@@ -178,4 +181,22 @@ void ThemeStore::attach(Backend *document, QObject *quickDocument) {
         if (guard) apply();
     });
     apply();
+}
+
+// A single stationary tile, repeated by the scene graph. No frame callback
+// or window-sized noise buffer when resizing.
+QUrl ThemeStore::grainTile() const {
+    QRandomGenerator noise(4127);
+    QImage image(128, 128, QImage::Format_ARGB32);
+    for (int y = 0; y < image.height(); ++y) {
+        auto *row = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            const int value = noise.bounded(2) * 255;
+            row[x] = qRgba(value, value, value, noise.bounded(16));
+        }
+    }
+    QBuffer bytes;
+    bytes.open(QIODevice::WriteOnly);
+    image.save(&bytes, "PNG");
+    return QUrl::fromEncoded("data:image/png;base64," + bytes.data().toBase64());
 }

@@ -73,6 +73,7 @@ int main(int argc, char *argv[]) {
     const QString shot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     if (!shot.isEmpty() && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+    QQuickWindow::setDefaultAlphaBuffer(true);
     QApplication app(argc, argv);
     qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
     qmlRegisterType<TableEditor>("Omawrite.Editor", 1, 0, "TableEditor");

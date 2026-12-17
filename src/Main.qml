@@ -18,9 +18,9 @@ ApplicationWindow {
     // backlinks, pinned and recent notes. Everything works without it.
     readonly property var library: typeof notes !== "undefined" ? notes : null
     readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
-    readonly property color pageColor: current.themeBackground
-    readonly property color textColor: current.themeForeground
-    readonly property color accentColor: current.themeAccent
+    readonly property color pageColor: theme.background
+    readonly property color textColor: theme.foreground
+    readonly property color accentColor: theme.accent
     // The sidebar, inspector and typewriter scrolling come back as they were
     // left; focus mode always starts off, so the window never opens bare.
     property bool sidebarVisible: backend.uiState("sidebarVisible", true)
@@ -102,27 +102,21 @@ ApplicationWindow {
     property bool closingAll: false
     property bool closeConfirmed: false
     title: (current.modified ? "* " : "") + current.fileName + " — Omawrite"
-    color: pageColor
-    Material.theme: current.darkMode ? Material.Dark : Material.Light
+    color: theme.deskColor
+    background: Image {
+        source: theme.grain ? theme.appearance.grainTile() : ""
+        fillMode: Image.Tile
+        opacity: theme.windowAlpha
+    }
+    Material.theme: theme.dark ? Material.Dark : Material.Light
     Material.accent: accentColor
     Material.background: pageColor
     Material.foreground: textColor
 
     UiTokens {
         id: theme
-        background: window.pageColor
-        foreground: window.textColor
-        accent: window.accentColor
-        danger: backend.themeColors && backend.themeColors.red ? backend.themeColors.red : "#e06c75"
-        dark: window.current.darkMode
-        // The chrome follows the desktop's text size, not the zoom the writer
-        // gives their text with Ctrl+= and Ctrl+-.
-        textScale: backend.desktopTextScale !== undefined ? backend.desktopTextScale
-                                                         : Math.max(0.9, window.current.textScale)
+        textScale: backend.desktopTextScale * appearance.interfaceSize / 100
         windowRadius: backend.themeRadius !== undefined ? backend.themeRadius : 0
-        selectionColor: window.current.themeSelection
-        blue: backend.themeColors && (backend.themeColors.color4 || backend.themeColors.blue)
-              ? (backend.themeColors.color4 || backend.themeColors.blue) : window.accentColor
         systemFont: typeof systemFontFamily !== "undefined" ? systemFontFamily : ""
     }
 
