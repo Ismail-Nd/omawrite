@@ -96,3 +96,7 @@ don't change existing behaviour), plus everything listed as shared in the rules 
   → W2-A: removed the stale Ctrl+Shift+E entry from the shared Danish catalog in 6358ae4.
   → W2-F: the properties row sits above the title. The optional Created · Edited line below it still needs
   separate title spacing and rendering in Live and Read, outside this properties package.
+- [to W2-E from W2-B] restoresABookmarkedSearchWithBothToggles fails both alone and in the suite. With
+  QT_LOGGING_RULES='qt.quick.focus=true;qt.quick.mouse=true', the test clicks at (139,71) before bookmarkList
+  finishes layout. The delegate is recreated at 248x30 after that. Please wait for layout and re-fetch the
+  row before clicking, or use Return on the focused bookmark.
