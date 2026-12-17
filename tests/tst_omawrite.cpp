@@ -709,6 +709,299 @@ private slots:
         QVERIFY2(warnings.messages().isEmpty(), qPrintable(warnings.messages().join('\n')));
     }
 
+    // [[ offers notes as they're typed, Enter writes the link, Esc leaves
+    // what was typed, and Ctrl+Enter or Ctrl+click follows a link, asking
+    // before making a note that isn't there.
+    void completesAndFollowsWikiLinks() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Alpha.md"), "# Alpha\n");
+        writeFile(directory.filePath("Beta Plan.md"), "# Beta Plan\n");
+        writeFile(directory.filePath("Start.md"), "# Start\n\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickWindow *window = notes.window;
+        auto *start = notes.open(directory.filePath("Start.md"));
+        QVERIFY(start);
+        QQuickItem *editor = notes.editor();
+        QObject *popover = notes.pane()->findChild<QObject *>("editorPopover");
+        QVERIFY(editor && popover);
+        const auto text = [&] { return editor->property("text").toString(); };
+        const auto rows = [&] {
+            QStringList titles;
+            for (const QVariant &row : popover->property("rows").toList())
+                titles << row.toMap().value("title").toString();
+            return titles;
+        };
+        editor->setProperty("cursorPosition", text().length());
+
+        typeInto(window, "[[");
+        QTRY_VERIFY(popover->property("opened").toBool());
+        QTRY_VERIFY(rows().contains("Alpha"));
+        typeInto(window, "bet");
+        QTRY_COMPARE(rows().value(0), QString("Beta Plan"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]]"));
+
+        // Esc closes it and keeps the text as typed; typing on doesn't reopen it.
+        typeInto(window, " [[al");
+        QTRY_VERIFY(popover->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        typeInto(window, "p");
+        QTest::qWait(50);
+        QVERIFY(!popover->property("opened").toBool());
+        QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]] [[alp"));
+
+        // A name no note has is offered as a link still to be made.
+        workspaceOf(notes)->activeBackend()->replaceRange(text().indexOf(" [[alp"), text().length(), "");
+        editor->setProperty("cursorPosition", text().length());
+        typeInto(window, "[[Gamma");
+        QTRY_COMPARE(rows().value(rows().size() - 1), QString("Link to “Gamma”"));
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+
+        // Missing links look apart from the ones that resolve.
+        auto *highlighter = editor->property("textDocument").value<QQuickTextDocument *>()
+            ->textDocument()->findChild<MarkdownHighlighter *>();
+        QVERIFY(highlighter);
+        editor->setProperty("cursorPosition", 0);
+        const auto underlineAt = [&](int position) {
+            const QTextBlock block = highlighter->document()->findBlock(position);
+            for (const auto &range : block.layout()->formats())
+                if (position - block.position() >= range.start
+                        && position - block.position() < range.start + range.length)
+                    return range.format.underlineStyle();
+            return QTextCharFormat::NoUnderline;
+        };
+        QTRY_COMPARE(underlineAt(text().indexOf("Beta")), QTextCharFormat::SingleUnderline);
+        QTRY_COMPARE(underlineAt(text().indexOf("Gamma")), QTextCharFormat::DashUnderline);
+
+        // Ctrl+Enter on a missing link asks first; creating it opens it.
+        auto *dialog = notes.pane()->findChild<QObject *>("createLinkDialog");
+        QVERIFY(dialog);
+        editor->setProperty("cursorPosition", text().indexOf("Gamma") + 2);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "confirmed"));
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(QFileInfo::exists(directory.filePath("Gamma.md")));
+        QTRY_COMPARE(notes.currentPath(), directory.filePath("Gamma.md"));
+
+        // Back on Start, Ctrl+click on the resolved link opens it.
+        notes.open(directory.filePath("Start.md"));
+        editor = notes.editor();
+        QVERIFY(editor);
+        QTRY_COMPARE(editor->property("text").toString(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+        const int linkPosition = editor->property("text").toString().indexOf("Beta") + 1;
+        QRectF box;
+        QVERIFY(QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
+                                          Q_ARG(int, linkPosition)));
+        const QPoint point = editor->mapToScene(box.center() + QPointF(2, 0)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, point);
+        QTRY_COMPARE(notes.currentPath(), directory.filePath("Beta Plan.md"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // / at the start of a line or after a space offers things to insert,
+    // filtered as typed; Esc leaves the / as typed.
+    void insertsFromTheSlashMenu() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Start.md"), "# Start\n\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickWindow *window = notes.window;
+        QVERIFY(notes.open(directory.filePath("Start.md")));
+        QQuickItem *editor = notes.editor();
+        QObject *popover = notes.pane()->findChild<QObject *>("editorPopover");
+        QVERIFY(editor && popover);
+        const auto text = [&] { return editor->property("text").toString(); };
+        const auto rows = [&] {
+            QStringList titles;
+            for (const QVariant &row : popover->property("rows").toList())
+                titles << row.toMap().value("title").toString();
+            return titles;
+        };
+        const auto setText = [&](const QString &value) {
+            auto *document = workspaceOf(notes)->activeBackend();
+            document->replaceRange(0, text().length(), value);
+            editor->setProperty("cursorPosition", value.length());
+        };
+        editor->setProperty("cursorPosition", text().length());
+
+        typeInto(window, "/");
+        QTRY_VERIFY(popover->property("opened").toBool());
+        QCOMPARE(rows().size(), 13);
+        typeInto(window, "tab");
+        QTRY_COMPARE(rows().value(0), QString("Table"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        QCOMPARE(text(), QString("# Start\n\n| Column | Column | Column |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"));
+        // The first header is selected, ready to be typed over.
+        QCOMPARE(editor->property("selectedText").toString(), QString("Column"));
+
+        // Headings by their short name, on a line of their own when the /
+        // follows words.
+        setText("Intro");
+        typeInto(window, " /h2");
+        QTRY_COMPARE(rows().value(0), QString("Heading 2"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QString("Intro \n## "));
+
+        setText("");
+        typeInto(window, "/task");
+        QTRY_COMPARE(rows().value(0), QString("Task list"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_COMPARE(text(), QString("- [ ] "));
+
+        setText("");
+        typeInto(window, "/code");
+        QTRY_COMPARE(rows().value(0), QString("Code block"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QString("```\n\n```"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 4);
+
+        setText("");
+        typeInto(window, "/divi");
+        QTRY_COMPARE(rows().value(0), QString("Divider"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QString("---\n"));
+
+        // Esc leaves the slash and what follows it.
+        setText("");
+        typeInto(window, "/quo");
+        QTRY_VERIFY(popover->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        QCOMPARE(text(), QString("/quo"));
+
+        // After a letter a slash is just a slash, and nothing matching closes it.
+        setText("and");
+        typeInto(window, "/or");
+        QTest::qWait(50);
+        QVERIFY(!popover->property("opened").toBool());
+        setText("");
+        typeInto(window, "/zzz");
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        QCOMPARE(text(), QString("/zzz"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Ctrl+Enter on a task's line, or a click on its box, ticks it and
+    // clears it again, one undo each.
+    void togglesTaskBoxes() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Tasks.md"), "# Tasks\n\n- [ ] Buy milk\n- [x] Call home\nplain line\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickWindow *window = notes.window;
+        QVERIFY(notes.open(directory.filePath("Tasks.md")));
+        QQuickItem *editor = notes.editor();
+        QVERIFY(editor);
+        const auto text = [&] { return editor->property("text").toString(); };
+
+        editor->setProperty("cursorPosition", text().indexOf("milk"));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(text().contains("- [x] Buy milk"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), text().indexOf("milk"));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(text().contains("- [ ] Buy milk"));
+        editor->setProperty("cursorPosition", text().indexOf("Call"));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY(text().contains("- [ ] Call home"));
+        QMetaObject::invokeMethod(editor, "undo");
+        QTRY_VERIFY(text().contains("- [x] Call home"));
+
+        // Ctrl+Enter elsewhere leaves the text alone.
+        const QString before = text();
+        editor->setProperty("cursorPosition", text().indexOf("plain"));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTest::qWait(20);
+        QCOMPARE(text(), before);
+
+        // A click on the box ticks it; a click on the words doesn't.
+        const auto clickAt = [&](int position) {
+            QRectF box;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
+                                      Q_ARG(int, position));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              editor->mapToScene(box.center() + QPointF(2, 0)).toPoint());
+        };
+        clickAt(text().indexOf("[ ] Buy") + 1);
+        QTRY_VERIFY(text().contains("- [x] Buy milk"));
+        clickAt(text().indexOf("milk") + 1);
+        QTest::qWait(20);
+        QVERIFY(text().contains("- [x] Buy milk"));
+        workspaceOf(notes)->activeBackend()->discardRecovery();
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Live preview hides markers by formatting alone: whatever the caret
+    // shows or hides, the saved file keeps every byte it had.
+    void keepsTheFileBytesThroughLivePreview() {
+        QTemporaryDir directory;
+        const QByteArray original =
+            "# Heading with **bold**\n"
+            "\n"
+            "Some *italic*, _under_, ~~gone~~, `code` and [a link](https://example.com/a_(b)).\n"
+            "A [[Wiki Note]] and [[Wiki Note|an alias]], \xc2\xa0non-breaking\xc2\xa0spaces,\n"
+            "a line\xe2\x80\xa8separator, tabs\tand trailing spaces   \n"
+            "- [ ] open task\n"
+            "- [x] done task\n"
+            "> quoted **text**\n"
+            "```js\n"
+            "const x = `*not*`;\n"
+            "```\n"
+            "\xc3\x86\xc3\x98\xc3\x85 \xf0\x9f\x93\x9d\n";
+        const QString path = directory.filePath("Preview.md");
+        writeFile(path, original);
+        writeFile(directory.filePath("Wiki Note.md"), "# Wiki Note\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickWindow *window = notes.window;
+        QVERIFY(notes.open(path));
+        QQuickItem *editor = notes.editor();
+        QVERIFY(editor);
+        QTextDocument *document = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        const auto hiddenIn = [document](int blockNumber) {
+            int hidden = 0;
+            for (const auto &range : document->findBlockByNumber(blockNumber).layout()->formats())
+                if (range.format.fontPointSize() == 1.0)
+                    hidden += range.length;
+            return hidden;
+        };
+
+        // The heading's "# " and its "**" hide away from the caret and show on it.
+        editor->setProperty("cursorPosition", document->findBlockByNumber(2).position());
+        QTRY_COMPARE(hiddenIn(0), 2 + 4);
+        QVERIFY(hiddenIn(2) > 0);
+        // On the heading's line its "#" shows; the bold's markers wait for
+        // the caret to reach the bold itself.
+        editor->setProperty("cursorPosition", 1);
+        QTRY_COMPARE(hiddenIn(0), 4);
+        editor->setProperty("cursorPosition", 18);
+        QTRY_COMPARE(hiddenIn(0), 0);
+
+        // Walk the caret over every line, then save.
+        for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
+            editor->setProperty("cursorPosition", block.position());
+            editor->setProperty("cursorPosition", block.position() + block.length() - 1);
+        }
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(!workspaceOf(notes)->activeBackend()->modified());
+        QCOMPARE(readFile(path), original);
+
+        // An edit and its undo leave the same bytes too.
+        editor->setProperty("cursorPosition", 3);
+        typeInto(window, "x");
+        QMetaObject::invokeMethod(editor, "undo");
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(readFile(path), original);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void englishCatalogListsEveryString() {
         // en.json is what translators work from: every text the sources
         // translate is in it, as itself or, when counted, as its English
@@ -4278,6 +4571,73 @@ private:
         engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
         engine.rootContext()->setContextProperty("translator",
             new Translator(m_settingsDirectory.filePath("language"), ":/i18n", &engine));
+    }
+
+    // The real window over a throwaway notes folder, with the test's own
+    // settings, collecting every warning QML prints.
+    struct NotesWindow {
+        explicit NotesWindow(const QString &folder) {
+            qputenv("OMAWRITE_NOTES_FOLDER", folder.toUtf8());
+            engine.rootContext()->setContextProperty("backend", &backend);
+            auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+            library = new NotesLibrary(workspace);
+            engine.rootContext()->setContextProperty("notes", library);
+            engine.rootContext()->setContextProperty("translator",
+                new Translator(languageFile.filePath("language"), ":/i18n", &engine));
+            QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+            if (!component.isReady()) {
+                qWarning() << component.errorString();
+                return;
+            }
+            object.reset(component.create());
+            window = qobject_cast<QQuickWindow *>(object.data());
+            if (!window)
+                return;
+            window->resize(1280, 820);
+            window->show();
+            ok = QTest::qWaitForWindowExposed(window);
+        }
+        ~NotesWindow() {
+            auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+            for (int i = 0; i < workspace->rowCount(); ++i)
+                workspace->documentAt(i)->discardRecovery();
+            object.reset();
+            qunsetenv("OMAWRITE_NOTES_FOLDER");
+            QSettings().remove("workspace/folder");
+            QSettings().remove("ui");
+        }
+        QString currentPath() const {
+            auto *workspace = qobject_cast<Workspace *>(const_cast<Backend &>(backend).workspace());
+            return workspace->activeBackend()->fileUrl().toLocalFile();
+        }
+        QQuickItem *pane() const { return qvariant_cast<QQuickItem *>(window->property("activePane")); }
+        QQuickItem *editor() const { return pane() ? findInWindow<QQuickItem *>(pane(), "sourceEditor") : nullptr; }
+        // Opens a note and waits until its text is in the editor and focused.
+        QQuickItem *open(const QString &path) {
+            auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+            workspace->openFile(QUrl::fromLocalFile(path));
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
+                return nullptr;
+            const QString contents = QString::fromUtf8(file.readAll());
+            if (!QTest::qWaitFor([&] { return currentPath() == path && editor()
+                                     && editor()->property("text").toString().length() == contents.length(); }))
+                return nullptr;
+            QMetaObject::invokeMethod(editor(), "forceActiveFocus");
+            return QTest::qWaitFor([&] { return editor()->hasActiveFocus(); }) ? editor() : nullptr;
+        }
+
+        WarningCollector warnings;
+        QTemporaryDir languageFile;
+        Backend backend;
+        QQmlEngine engine;
+        NotesLibrary *library = nullptr;
+        QScopedPointer<QObject> object;
+        QQuickWindow *window = nullptr;
+        bool ok = false;
+    };
+    static Workspace *workspaceOf(NotesWindow &notes) {
+        return qobject_cast<Workspace *>(notes.backend.workspace());
     }
 
     // QTest::keyClicks takes only widgets.

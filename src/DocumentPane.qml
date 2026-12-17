@@ -503,6 +503,245 @@ Item {
         editor.replaceText(start, end, replacement);
     }
 
+    // The [[ link picker and the / insert menu share one popover at the caret.
+    // It opens on the key that starts it, follows what is typed after, and
+    // closes when the caret leaves what it started.
+    readonly property var library: typeof notes !== "undefined" ? notes : null
+    property string popoverKind: ""      // "", "wiki" or "slash"
+    property int popoverStart: -1        // where its [[ or / is
+    property string popoverQuery: ""
+
+    readonly property var slashItems: [
+        { id: "h1", title: qsTr("Heading 1"), detail: "#", icon: "heading1", keys: "h1 heading title", line: "# " },
+        { id: "h2", title: qsTr("Heading 2"), detail: "##", icon: "heading2", keys: "h2 heading", line: "## " },
+        { id: "h3", title: qsTr("Heading 3"), detail: "###", icon: "heading2", keys: "h3 heading", line: "### " },
+        { id: "task", title: qsTr("Task list"), detail: "- [ ]", icon: "task", keys: "todo checkbox task", line: "- [ ] " },
+        { id: "bullet", title: qsTr("Bullet list"), detail: "-", icon: "list", keys: "bullet list unordered", line: "- " },
+        { id: "numbered", title: qsTr("Numbered list"), detail: "1.", icon: "list", keys: "numbered ordered list", line: "1. " },
+        { id: "quote", title: qsTr("Quote"), detail: ">", icon: "edit", keys: "quote blockquote", line: "> " },
+        { id: "code", title: qsTr("Code block"), detail: "```", icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
+        { id: "table", title: qsTr("Table"), detail: "3 × 3", icon: "hash", keys: "table grid",
+          block: "| " + qsTr("Column") + " | " + qsTr("Column") + " | " + qsTr("Column") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
+          select: [2, 2 + qsTr("Column").length] },
+        { id: "divider", title: qsTr("Divider"), detail: "---", icon: "list", keys: "divider rule horizontal line hr", block: "---\n" },
+        { id: "link", title: qsTr("Link"), detail: "[ ]( )", icon: "link", keys: "link url", inline: "link" },
+        { id: "image", title: qsTr("Image"), detail: "![ ]( )", icon: "file", keys: "image picture", inline: "image" },
+        { id: "date", title: qsTr("Date and time"), detail: "", icon: "calendar", keys: "date time now today", inline: "date" }
+    ]
+
+    // Letters in order, earlier and adjacent ones scoring higher, as the
+    // quick switcher ranks; -1 when the letters aren't there.
+    function fuzzyScore(text, pattern) {
+        if (pattern === "") return 0;
+        const t = text.toLowerCase();
+        const p = pattern.toLowerCase();
+        let score = 0, ti = 0, run = 0;
+        for (let pi = 0; pi < p.length; ++pi) {
+            const found = t.indexOf(p[pi], ti);
+            if (found < 0) return -1;
+            run = found === ti ? run + 1 : 0;
+            score += 10 + run * 5 - Math.min(found - ti, 10);
+            if (found === 0 || " /-_".indexOf(t[found - 1]) >= 0) score += 8;
+            ti = found + 1;
+        }
+        return score - t.length * 0.1;
+    }
+
+    // Called after the key lands, so the [[ or / is already in the text.
+    function maybeOpenPopover(kind) {
+        if (editor.selectionStart !== editor.selectionEnd || backend.insideFence(editor.cursorPosition))
+            return;
+        const pos = editor.cursorPosition;
+        if (kind === "wiki") {
+            if (pos < 2 || editor.getText(pos - 2, pos) !== "[[") return;
+            popoverStart = pos - 2;
+        } else {
+            // At the start of a line or after a space, so a path or a
+            // fraction stays as typed.
+            if (pos < 1 || editor.getText(pos - 1, pos) !== "/") return;
+            const before = pos >= 2 ? editor.getText(pos - 2, pos - 1) : "\n";
+            if (before !== "\n" && before !== " " && before !== "\t" && before !== "\u2029") return;
+            popoverStart = pos - 1;
+        }
+        popoverKind = kind;
+        refreshPopover();
+    }
+
+    function closePopover() {
+        popoverKind = "";
+        popoverStart = -1;
+        popoverQuery = "";
+        if (popover.opened) popover.close();
+    }
+
+    function refreshPopover() {
+        if (popoverKind === "") return;
+        const pos = editor.cursorPosition;
+        const marker = popoverKind === "wiki" ? 2 : 1;
+        if (pos < popoverStart + marker || editor.selectionStart !== editor.selectionEnd) {
+            closePopover();
+            return;
+        }
+        const typed = editor.getText(popoverStart, pos);
+        if (popoverKind === "wiki") {
+            if (typed.slice(0, 2) !== "[[" || /[\[\]\n\u2029]/.test(typed.slice(2))) { closePopover(); return; }
+            popoverQuery = typed.slice(2);
+            if (library) library.quickQuery = popoverQuery.split("#")[0].split("|")[0].trim();
+            rebuildWikiRows();
+        } else {
+            if (typed[0] !== "/" || !/^[^\s\/]*$/.test(typed.slice(1))) { closePopover(); return; }
+            popoverQuery = typed.slice(1);
+            const q = popoverQuery;
+            const rows = slashItems
+                .map(function(item) {
+                    const score = Math.max(fuzzyScore(item.title, q), fuzzyScore(item.keys, q));
+                    return { item: item, score: score };
+                })
+                .filter(function(r) { return r.score >= 0; });
+            if (q !== "") rows.sort(function(a, b) { return b.score - a.score; });
+            showPopoverRows(rows.map(function(r) {
+                return { title: r.item.title, detail: r.item.detail, icon: r.item.icon, item: r.item };
+            }));
+        }
+    }
+
+    function rebuildWikiRows() {
+        if (popoverKind !== "wiki") return;
+        const q = popoverQuery.split("#")[0].split("|")[0].trim();
+        let rows = [];
+        if (library) {
+            const results = library.quickResults;
+            for (let i = 0; i < results.count && rows.length < 20; ++i) {
+                const r = results.get(i);
+                rows.push({ title: r.title, detail: r.folder, icon: "file", name: r.title });
+            }
+        }
+        if (q !== "" && !rows.some(function(r) { return r.title.toLowerCase() === q.toLowerCase(); }))
+            rows.push({ title: qsTr("Link to “%1”").arg(q), detail: qsTr("New note"), icon: "file-plus", name: q });
+        showPopoverRows(rows);
+    }
+
+    function showPopoverRows(rows) {
+        // Nothing matches: the popover steps aside and the text stays as typed.
+        if (rows.length === 0) {
+            popover.rows = [];
+            if (popover.opened) popover.close();
+            return;
+        }
+        const changed = JSON.stringify(rows.map(function(r) { return r.title; }))
+                     !== JSON.stringify(popover.rows.map(function(r) { return r.title; }));
+        popover.rows = rows;
+        if (changed) popover.currentIndex = 0;
+        placePopover();
+        if (!popover.opened) popover.open();
+    }
+
+    // Below the caret's line, or above it when that would run off the view.
+    function placePopover() {
+        const rect = editor.cursorRectangle;
+        popover.x = Math.max(0, Math.min(rect.x, editor.width - popover.width));
+        const below = rect.y + rect.height + ui.s(4);
+        const bottomInView = editor.y + below + popover.height - editorFlick.contentY;
+        popover.y = bottomInView > editorFlick.height && rect.y - popover.height - ui.s(4) - editorFlick.contentY + editor.y > 0
+            ? rect.y - popover.height - ui.s(4) : below;
+    }
+
+    function acceptPopover(index) {
+        const row = popover.rows[index];
+        if (!row || popoverKind === "") { closePopover(); return; }
+        const kind = popoverKind;
+        const start = popoverStart;
+        let end = editor.cursorPosition;
+        closePopover();
+        if (kind === "wiki") {
+            // A closing ]] already there is taken over rather than doubled.
+            if (editor.getText(end, end + 2) === "]]") end += 2;
+            EditorMutations.replaceRange(editor, start, end, "[[" + row.name + "]]");
+            return;
+        }
+        insertSlashItem(row.item, start, end);
+    }
+
+    function insertSlashItem(item, start, end) {
+        const text = editor.getText(0, start);
+        const lineStart = text.lastIndexOf("\n") + 1;
+        const atLineStart = /^[ \t]*$/.test(text.slice(lineStart));
+        // A line's kind starts its own line; mid-line it begins a new one.
+        const lead = atLineStart ? "" : "\n";
+        if (item.line !== undefined) {
+            EditorMutations.replaceRange(editor, start, end, lead + item.line);
+        } else if (item.block !== undefined) {
+            const block = lead + item.block;
+            if (item.select)
+                EditorMutations.replaceRange(editor, start, end, block, lead.length + item.select[0], lead.length + item.select[1]);
+            else if (item.caret !== undefined)
+                EditorMutations.replaceRange(editor, start, end, block, lead.length + item.caret, lead.length + item.caret);
+            else
+                EditorMutations.replaceRange(editor, start, end, block);
+        } else if (item.inline === "link") {
+            const label = qsTr("link text");
+            EditorMutations.replaceRange(editor, start, end, "[" + label + "](https://)", 1, 1 + label.length);
+        } else if (item.inline === "image") {
+            const alt = qsTr("description");
+            EditorMutations.replaceRange(editor, start, end, "![" + alt + "](image.png)", 2, 2 + alt.length);
+        } else if (item.inline === "date") {
+            // Written into the note, so in a form any reader and tool
+            // understands rather than the interface language's.
+            EditorMutations.replaceRange(editor, start, end, Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm"));
+        }
+    }
+
+    // Ctrl+click or Ctrl+Enter on a [[link]] opens its note, and asks before
+    // making one that isn't there yet.
+    function openWikiLink(target) {
+        if (!library || target === "") return false;
+        const path = library.resolveWikiLink(target);
+        if (path !== "") library.openNote(path);
+        else createLinkDialog.ask(target);
+        return true;
+    }
+
+    // What Ctrl+Enter does where the caret is: follow a link, or tick a task.
+    function activateAtCaret() {
+        const target = backend.wikiLinkAt(editor.cursorPosition);
+        if (target !== "") return openWikiLink(target);
+        const caret = editor.cursorPosition;
+        if (backend.toggleTask(caret, false)) {
+            editor.cursorPosition = caret;
+            return true;
+        }
+        return false;
+    }
+
+    Connections {
+        target: win.library ? win.library.quickResults : null
+        ignoreUnknownSignals: true
+        enabled: win.popoverKind === "wiki"
+        function onModelReset() { Qt.callLater(win.rebuildWikiRows); }
+        function onCountChanged() { Qt.callLater(win.rebuildWikiRows); }
+    }
+
+    ConfirmDialog {
+        id: createLinkDialog
+        objectName: "createLinkDialog"
+        ui: win.ui
+        property string target
+        function ask(name) {
+            target = name;
+            title = qsTr("Create “%1”?").arg(name);
+            message = qsTr("No note is called that yet. It is created in your notes folder, and the link then leads to it.");
+            open();
+        }
+        containerWidth: win.width
+        containerHeight: win.height
+        acceptText: qsTr("Create")
+        onConfirmed: {
+            const slash = target.lastIndexOf("/");
+            win.library.createNote(slash >= 0 ? target.slice(0, slash) : "", slash >= 0 ? target.slice(slash + 1) : target);
+        }
+        onClosed: editor.forceActiveFocus()
+    }
+
     Item {
         anchors.fill: parent
 
@@ -774,7 +1013,10 @@ Item {
                     color: win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
-                onCursorPositionChanged: backend.setCaretPosition(cursorPosition)
+                onCursorPositionChanged: {
+                    backend.setCaretPosition(cursorPosition);
+                    if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
+                }
                 onFontChanged: backend.documentFontChanged()
 
                 // One edit command, so a single undo takes the change back.
@@ -1032,7 +1274,43 @@ Item {
                 }
 
                 Keys.priority: Keys.BeforeItem
+                // While the popover is open its keys reach it, ahead of the
+                // window's Esc that leaves focus mode.
+                Keys.onShortcutOverride: function(event) {
+                    if (popover.opened && [Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return,
+                                           Qt.Key_Enter, Qt.Key_Tab].indexOf(event.key) >= 0)
+                        event.accepted = true;
+                }
                 Keys.onPressed: function(event) {
+                    if (popover.opened && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                        if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                            popover.move(event.key === Qt.Key_Up ? -1 : 1);
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Tab) {
+                            win.acceptPopover(popover.currentIndex);
+                            event.accepted = true;
+                            return;
+                        }
+                        if (event.key === Qt.Key_Escape) {
+                            // The [[ or / stays as typed.
+                            win.closePopover();
+                            event.accepted = true;
+                            return;
+                        }
+                    }
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                            && (event.modifiers & Qt.ControlModifier)
+                            && !(event.modifiers & (Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier))) {
+                        if (win.activateAtCaret())
+                            event.accepted = true;
+                        return;
+                    }
+                    if (event.text === "[" || event.text === "/") {
+                        const kind = event.text === "[" ? "wiki" : "slash";
+                        Qt.callLater(function() { win.maybeOpenPopover(kind); });
+                    }
                     var pasteKey = (event.key === Qt.Key_V)
                         && (event.modifiers & Qt.ControlModifier)
                         && !(event.modifiers & (Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier));
@@ -1083,6 +1361,7 @@ Item {
 
                 onTextChanged: {
                     hoveredLinkUrl = "";
+                    if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
                     if (win.searchUpdating)
                         return;
                     var contentChanged = backend.editorTextChanged();
@@ -1136,6 +1415,41 @@ Item {
                         editor.hoveredLinkUrl = editor.linkUrlUnder(mouse.x, mouse.y);
                     }
                     onExited: editor.hoveredLinkUrl = ""
+                }
+
+                // Ctrl+click follows a [[link]] or a web link.
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.ControlModifier
+                    onTapped: function(eventPoint) {
+                        const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
+                        const target = backend.wikiLinkAt(position);
+                        if (target !== "") {
+                            win.openWikiLink(target);
+                            return;
+                        }
+                        const url = backend.linkUrlAt(position);
+                        if (/^(https?|mailto):/i.test(url))
+                            Qt.openUrlExternally(url);
+                    }
+                }
+
+                // A click on a task's box ticks it.
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.NoModifier
+                    onTapped: function(eventPoint) {
+                        const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
+                        backend.toggleTask(position, true);
+                    }
+                }
+
+                EditorPopover {
+                    id: popover
+                    objectName: "editorPopover"
+                    ui: win.ui
+                    onPicked: function(index) { win.acceptPopover(index); }
+                    onClosed: if (win.popoverKind !== "" && rows.length > 0) win.closePopover()
                 }
 
                 ToolTip {
