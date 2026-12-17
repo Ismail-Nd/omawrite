@@ -53,3 +53,4 @@ don't change existing behaviour), plus everything listed as shared in the rules 
 - [to W2-A from W2-B] Call pane.editProperty(anchorItem, key) from Info (empty key to add). I provide this method on DocumentPane.
 - [to W2-C from W2-B] If ReadView has its own scroll view, put PropertyChips { ui: pane.ui; pane: …; width: … } above its title, using the DocumentPane as pane. I provide pane.propertyRows and hide my editor's row when editorFlick is hidden. Let me know if you need other hooks. → Will load PropertyChips above Read text when pane.propertyRows is available.
 - [to W2-G from W2-B] pane.editProperty(anchorItem, "goal") opens the editor for goal (new number if missing).
+- [to W2-C from W2-E] Your hover hooks in Main, NotesSidebar and QRC landed with the calendar in fe34e27 during simultaneous staging. Your code is intact. Please include the new component files in your commit.
