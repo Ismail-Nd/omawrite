@@ -51,10 +51,13 @@ Item {
     function focusEditor() { if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
     function openFontPicker() { fontPicker.open(); }
     function showShortcuts() { shortcutsDialog.open(); }
-    function jumpTo(position) {
+    // `length`, when given, selects that much from `position` (a search hit).
+    function jumpTo(position, length) {
         if (reader.item) { reader.item.jumpTo(position); return; }
         editor.forceActiveFocus();
-        editor.cursorPosition = Math.max(0, Math.min(editor.length, position));
+        const start = Math.max(0, Math.min(editor.length, position));
+        if (length > 0) editor.select(start, Math.min(editor.length, start + length));
+        else editor.cursorPosition = start;
         // Bring the heading to the upper third rather than the bottom edge.
         var top = editor.y + editor.cursorRectangle.y;
         editorFlick.scrollTo(editorFlick.clampContentY(top - editorFlick.height / 3));

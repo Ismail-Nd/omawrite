@@ -11,6 +11,7 @@
         <file>BookmarksView.qml</file>
         <file>CalendarPopover.qml</file>
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
+        <file alias="SearchView.qml">SearchView.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>
         <file>StatusBar.qml</file>
         <file>Toast.qml</file>

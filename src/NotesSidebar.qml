@@ -10,6 +10,9 @@ Rectangle {
     required property var current
     signal openUrl(url url)
     signal openAt(url url, int position)
+    // A search hit: select `length` characters at `position`, in a new tab
+    // when `newTab` (W2-D's SearchView).
+    signal openMatch(url url, int position, int length, bool newTab)
     signal chooseFolder()
     signal createRequested(bool directory)
     signal moveRequested(string source, string destination)
@@ -203,6 +206,7 @@ Rectangle {
 
     function focusSearch() {
         view = "search";
+        if (viewMount.item && viewMount.item.focusField) { viewMount.item.focusField(); return; }
         searchField.forceActiveFocus();
         searchField.selectAll();
     }
@@ -322,7 +326,7 @@ Rectangle {
             }
             SideButton {
                 visible: sidebar.hasFolder
-                iconName: "search"; tooltip: qsTr("Search notes · Ctrl+Shift+E")
+                iconName: "search"; tooltip: qsTr("Search notes · Ctrl+Shift+F")
                 onClicked: sidebar.focusSearch()
             }
         }
@@ -399,7 +403,7 @@ Rectangle {
                 Label {
                     id: keyCapLabel
                     anchors.centerIn: parent
-                    text: "Ctrl+Shift+E"
+                    text: "Ctrl+Shift+F"
                     color: ui.muted
                     font.family: ui.uiFont
                     font.pixelSize: ui.s(10)

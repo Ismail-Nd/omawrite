@@ -10,7 +10,7 @@ Item {
     property string current: "files"
     readonly property var views: [
         { id: "files", icon: "folder", title: qsTr("Files"), key: "" },
-        { id: "search", icon: "search", title: qsTr("Search"), key: "Ctrl+Shift+E" },
+        { id: "search", icon: "search", title: qsTr("Search"), key: "Ctrl+Shift+F" },
         { id: "tags", icon: "hash", title: qsTr("Tags"), key: "" },
         { id: "bookmarks", icon: "star", title: qsTr("Bookmarks"), key: "" }
     ]

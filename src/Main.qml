@@ -141,16 +141,20 @@ ApplicationWindow {
     // Opening a search result lands on its match once the note is showing,
     // which may be a moment later when it opens in a new tab.
     property var pendingJump: null
-    function openAt(url, position) {
-        pendingJump = { url: url.toString(), position: position };
-        workspace.openFile(url);
+    // `length` > 0 also selects that many characters (a search hit), and
+    // `newTab` opens the note in a tab of its own even when it is open.
+    function openAt(url, position, length, newTab) {
+        pendingJump = { url: url.toString(), position: position, length: length || 0 };
+        if (newTab) workspace.newTab(url);
+        else workspace.openFile(url);
         Qt.callLater(applyPendingJump);
     }
     function applyPendingJump() {
         if (!pendingJump || !activePane || current.fileUrl.toString() !== pendingJump.url) return;
         const position = pendingJump.position;
+        const length = pendingJump.length;
         pendingJump = null;
-        activePane.jumpTo(position);
+        activePane.jumpTo(position, length);
     }
     Connections {
         target: window.current
@@ -601,6 +605,11 @@ ApplicationWindow {
             onSettingsRequested: window.runCommand("font")
             onOpenUrl: function(url) { window.sidebarOverlayOpen = false; window.workspace.openFile(url); }
             onOpenAt: function(url, position) { window.sidebarOverlayOpen = false; window.openAt(url, position); }
+            onOpenMatch: function(url, position, length, newTab) {
+                window.sidebarOverlayOpen = false;
+                window.openAt(url, position, length, newTab);
+            }
+            searchViewSource: "SearchView.qml"
             onChooseFolder: folderDialog.open()
             onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
             onMoveRequested: function(source, destination) { window.moveNote(source, destination); }

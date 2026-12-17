@@ -6,12 +6,12 @@ A calm Markdown notes app for Omarchy, built with Qt Quick and C++. Your notes s
 
 The window has three zones, all following the Omarchy theme (light or dark), its window rounding, and the desktop's text size and language, live:
 
-- **The notes sidebar** (`Ctrl+\` hides it): the notes folder's name, a search field that searches every note's text (`Ctrl+Shift+E`), then **Recent**, **Pinned**, the **Folders** tree and **Tags**, each folding under its heading. Picking a tag narrows the list to its notes. Drag a note onto a folder to move it, or onto the folder's name at the top to move it back to the top level. Right-click a note to pin, rename (links to it are updated) or move it to the trash. The calendar button opens today's note (`Ctrl+Shift+D`), from `Templates/Daily.md` when there is one.
+- **The notes sidebar** (`Ctrl+\` hides it): the notes folder's name, a search view that searches every note's text with operators (`Ctrl+Shift+F`), then **Recent**, **Pinned**, the **Folders** tree and **Tags**, each folding under its heading. Picking a tag narrows the list to its notes. Drag a note onto a folder to move it, or onto the folder's name at the top to move it back to the top level. Right-click a note to pin, rename (links to it are updated) or move it to the trash. The calendar button opens today's note (`Ctrl+Shift+D`), from `Templates/Daily.md` when there is one.
 - **The editor**: open notes as thin tabs, a centered column of about 70 characters, Markdown styled as you type, and a thin status bar with where the note lives, its word count and reading time. A quiet formatting bar sits above the text. Markers recede as in a live preview: a heading's `#`s show only on the caret's line, and `**`, `_`, backticks, link addresses and a wiki link's brackets only where the caret is, while the file keeps every byte as written.
 - **Links and inserts**: typing `[[` lists your notes as you type; `Enter` writes `[[Note title]]`, and a name no note has yet becomes a link drawn dashed until the note exists. `Ctrl+click` or `Ctrl+Enter` on a link opens its note, asking before creating a missing one. Typing `/` at the start of a line or after a space opens an insert menu (headings, task, bullet and numbered lists, quote, code block, table, divider, link, image, date and time) that filters as you type; `Esc` leaves the `/` as typed. Click a task's `[ ]`, or press `Ctrl+Enter` on its line, to tick it.
 - **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, and words, characters, reading time and location.
 
-`Ctrl+P` is the quick switcher: type part of a note's name and press `Enter`, or create the note if it isn't there. `Ctrl+Shift+P` is the command palette, with every command and its shortcut. **Focus mode** (`Ctrl+Shift+F`, `Esc` to leave) hides everything but the text, and **typewriter scrolling** (from the palette) keeps the line you're writing in the middle of the window.
+`Ctrl+P` is the quick switcher: type part of a note's name and press `Enter`, or create the note if it isn't there. `Ctrl+Shift+P` is the command palette, with every command and its shortcut. **Focus mode** (`Ctrl+Shift+Enter`, `Esc` to leave) hides everything but the text, and **typewriter scrolling** (from the palette) keeps the line you're writing in the middle of the window.
 
 The sidebar and its folded sections, the inspector and typewriter scrolling are as you left them when Omawrite opens again; focus mode always starts off.
 
@@ -34,12 +34,12 @@ Install via the Omarchy Package Repository via the `omawrite` package. It's inst
 |---|---|
 | `Ctrl+P` | Go to note (quick switcher) |
 | `Ctrl+Shift+P` | Command palette |
-| `Ctrl+Shift+E` | Search all notes |
+| `Ctrl+Shift+F` | Search all notes |
 | `Ctrl+Shift+D` | Today's note |
 | `F2` | Rename note |
 | `Ctrl+\` | Show or hide the sidebar |
 | `Ctrl+Shift+I` | Show or hide the inspector |
-| `Ctrl+Shift+F` | Focus mode (`Esc` leaves) |
+| `Ctrl+Shift+Enter` | Focus mode (`Esc` leaves) |
 | `Ctrl+N` / `Ctrl+W` | New tab / close tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as (through the desktop portal) |

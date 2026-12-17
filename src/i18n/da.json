@@ -1,6 +1,7 @@
 {
   "# Start writing": "# Begynd at skrive",
   "%1 (%2)": "%1 (%2)",
+  "%1 in %2": "%1 i %2",
   "%1 of %Ln words": {
     "one": "%1 af %Ln ord",
     "other": "%1 af %Ln ord"
@@ -8,6 +9,10 @@
   "%Ln links": {
     "one": "%Ln link",
     "other": "%Ln links"
+  },
+  "%Ln matches": {
+    "one": "%Ln træf",
+    "other": "%Ln træf"
   },
   "%Ln min": {
     "one": "%Ln min.",
@@ -24,6 +29,10 @@
   "&Cancel": "&Annuller",
   "&Discard": "&Kassér",
   "&Save": "&Gem",
+  "+ %Ln more": {
+    "one": "+ %Ln mere",
+    "other": "+ %Ln mere"
+  },
   "+ Property": "+ Egenskab",
   "A file with that name already exists in the destination folder. Nothing was moved.": "Der findes allerede en fil med det navn i destinationsmappen. Intet blev flyttet.",
   "A line across the page": "En streg på tværs af siden",
@@ -39,7 +48,11 @@
   "All": "Alle",
   "All files (*)": "Alle filer (*)",
   "All headings": "Alle overskrifter",
+  "All search operators": "Alle søgeoperatorer",
   "All tabs": "Alle faner",
+  "All terms in one paragraph": "Alle ord i ét afsnit",
+  "All terms on one line": "Alle ord på én linje",
+  "All terms under one heading": "Alle ord under én overskrift",
   "Apply": "Anvend",
   "Back (Alt+Left)": "Tilbage (Alt+Venstre)",
   "Backlinks": "Tilbagelinks",
@@ -81,6 +94,7 @@
   "Choose notes folder…": "Vælg notemappe…",
   "Choose your notes folder": "Vælg din notemappe",
   "Clear search": "Ryd søgning",
+  "Clear search (Esc)": "Ryd søgning (Esc)",
   "Clear tag": "Ryd tag",
   "Close": "Luk",
   "Close %1 (Ctrl+W)": "Luk %1 (Ctrl+W)",
@@ -91,6 +105,8 @@
   "Close the notes open from this folder first.": "Luk først de åbne noter fra denne mappe.",
   "Code block": "Kodeblok",
   "Code, kept as written": "Kode, som den er skrevet",
+  "Collapse": "Fold sammen",
+  "Collapse all": "Fold alle sammen",
   "Column": "Kolonne",
   "Command palette": "Kommandopalet",
   "Commands": "Kommandoer",
@@ -332,7 +348,6 @@
   "Search": "Søg",
   "Search all notes": "Søg i alle noter",
   "Search notes": "Søg i noter",
-  "Search notes · Ctrl+Shift+E": "Søg i noter · Ctrl+Shift+E",
   "Search shortcuts": "Søg i genveje",
   "Searching…": "Søger…",
   "Serif": "Serif",
@@ -382,6 +397,32 @@
   "Wait for this note to finish indexing before updating links.": "Vent, til noten er færdigindekseret, før links opdateres.",
   "Words": "Ord",
   "description": "beskrivelse",
+  "Either term": "Et af ordene",
+  "Exact phrase": "Præcis frase",
+  "Expand": "Fold ud",
+  "Expand all": "Fold alle ud",
+  "File name": "Filnavn",
+  "File names only": "Kun filnavne",
+  "Folder and file path": "Mappe og filsti",
+  "Group terms": "Gruppér ord",
+  "In a done task": "I en udført opgave",
+  "In a task": "I en opgave",
+  "In an open task": "I en åben opgave",
+  "Last modified": "Senest ændret",
+  "Leave out notes that match": "Udelad noter, der matcher",
   "link text": "linktekst",
+  "Match case": "Forskel på store og små bogstaver",
+  "No notes match \"%1\"": "Ingen noter matcher \"%1\"",
+  "Note text only": "Kun notens tekst",
+  "Property contains a value": "Egenskab indeholder en værdi",
+  "Regular expression": "Regulært udtryk",
+  "Relevance": "Relevans",
+  "Search in file names only": "Søg kun i filnavne",
+  "Search note text too": "Søg også i notetekst",
+  "Search notes · Ctrl+Shift+F": "Søg i noter · Ctrl+Shift+F",
+  "Search operators": "Søgeoperatorer",
+  "Sort results": "Sortér resultater",
+  "Tag and its subtags": "Tag og dets undertags",
+  "Title": "Titel",
   "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den."
 }

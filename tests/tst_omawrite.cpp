@@ -1442,14 +1442,14 @@ private slots:
         workspace->activeBackend()->replaceRange(0, 0, "# Added\n\n");
         QTRY_COMPARE(outlineTitles(), QStringList({"Added", "Alpha", "One"}));
 
-        // Ctrl+Shift+F hides the sidebar and status bar; Esc brings them back.
+        // Ctrl+Shift+Enter hides the sidebar and status bar; Esc brings them back.
         auto *pane = qvariant_cast<QQuickItem *>(window->property("activePane"));
         QVERIFY(pane);
         auto *statusBar = findInWindow<QQuickItem *>(window, "statusBar");
         QVERIFY(statusBar);
         QVERIFY(sidebar->isVisible());
         QVERIFY(statusBar->isVisible());
-        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(!sidebar->isVisible());
         QVERIFY(!statusBar->isVisible());
         QVERIFY(!inspector->isVisible());
@@ -2459,10 +2459,12 @@ private slots:
         QTRY_COMPARE(notes.library->noteList()->count(), 1);
         QCOMPARE(sidebar->property("view").toString(), QString("files"));
         QVERIFY(selectTab("search"));
-        auto *field = findInWindow<QQuickItem *>(sidebar, "sidebarSearchField");
+        auto *field = findInWindow<QQuickItem *>(sidebar, "searchViewField");
         QVERIFY(field && field->hasActiveFocus());
         field->setProperty("text", "Next");
-        QTRY_COMPARE(notes.library->searchResults()->count(), 1);
+        auto *vaultIndex = qvariant_cast<VaultIndex *>(notes.engine.rootContext()->contextProperty("vault"));
+        QVERIFY(vaultIndex);
+        QTRY_COMPARE(vaultIndex->searchResults()->count(), 1);
         notes.library->setPinned(original, true);
         QVERIFY(selectTab("bookmarks"));
         QTRY_COMPARE(notes.library->pinned()->count(), 1);
@@ -2486,6 +2488,112 @@ private slots:
         QTest::keyClick(notes.window, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists(directory.filePath("Beta.md")));
         QVERIFY(!QFile::exists(original));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W2-D: the sidebar's Search view lists the vault search grouped by note,
+    // marks the hits, takes operators, opens at the match and shows parse errors.
+    void searchViewGroupsResultsAndOpensAtTheMatch() {
+        QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkdir("Projects"));
+        const QString alpha = directory.filePath("Alpha.md");
+        const QString beta = directory.filePath("Projects/Beta.md");
+        const QString alphaText = "# Alpha\n\nThe launch plan is ready.\nAnother launch line.\n\n#project\n";
+        writeFile(alpha, alphaText.toUtf8());
+        writeFile(beta, "# Beta\n\nWe launch soon.\n\n#archive\n");
+        writeFile(directory.filePath("Gamma.md"), "# Gamma\n\nNothing here.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->noteCount(), 3);
+        QVERIFY(notes.open(directory.filePath("Gamma.md")));
+        auto *index = qvariant_cast<VaultIndex *>(notes.engine.rootContext()->contextProperty("vault"));
+        QVERIFY(index);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+
+        // Ctrl+Shift+F opens the Search view with its field focused.
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(sidebar->property("view").toString(), QString("search"));
+        auto *view = findInWindow<QQuickItem *>(sidebar, "searchView");
+        QVERIFY(view);
+        QQuickItem *field = nullptr;
+        QTRY_VERIFY((field = findInWindow<QQuickItem *>(view, "searchViewField")) && field->hasActiveFocus());
+        QVERIFY(findInWindow<QQuickItem *>(view, "searchHint")->isVisible());
+
+        // Typing lists the notes, the one with more hits first, each hit marked.
+        typeInto(notes.window, "launch");
+        QTRY_COMPARE(view->property("groups").toList().size(), 2);
+        QTRY_VERIFY(findInWindow<QQuickItem *>(view, "searchGroup:Alpha.md"));
+        QVERIFY(findInWindow<QQuickItem *>(view, "searchGroup:Projects/Beta.md"));
+        auto *firstHit = findInWindow<QQuickItem *>(view, "searchMatch:Alpha.md:0");
+        QVERIFY(firstHit);
+        auto *context = findInWindow<QQuickItem *>(firstHit, "searchContext");
+        QVERIFY(context);
+        const QString html = context->property("text").toString();
+        QVERIFY2(html.contains("font-weight:600\">launch</span>"), qPrintable(html));
+        QVERIFY(html.contains("The "));
+        auto *totals = findInWindow<QQuickItem *>(view, "searchTotals");
+        QTRY_COMPARE(totals->property("text").toString(), QString("3 matches in 2 notes"));
+
+        // Operators reach the index: a tag, and a negation.
+        field->setProperty("text", "launch tag:#project");
+        QTRY_COMPARE(index->searchQuery(), QString("launch tag:#project"));
+        QTRY_COMPARE(view->property("groups").toList().size(), 1);
+        QCOMPARE(view->property("groups").toList().first().toMap().value("path").toString(), alpha);
+        field->setProperty("text", "launch -archive");
+        QTRY_COMPARE(index->searchQuery(), QString("launch -archive"));
+        QTRY_COMPARE(view->property("groups").toList().size(), 1);
+        QCOMPARE(view->property("groups").toList().first().toMap().value("path").toString(), alpha);
+
+        // ↓↓ walks to the first hit and ↩ opens the note with it selected.
+        field->setProperty("text", "launch");
+        QTRY_COMPARE(view->property("groups").toList().size(), 2);
+        QTRY_VERIFY(view->property("settled").toBool());
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QCOMPARE(view->property("cursor").toInt(), 1);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), alpha);
+        QTRY_VERIFY(notes.editor() && notes.editor()->property("selectedText").toString() == "launch");
+        QCOMPARE(notes.editor()->property("selectionStart").toInt(), int(alphaText.indexOf("launch")));
+
+        // Ctrl+↩ on Beta's hit opens it in a tab of its own.
+        auto *workspace = qobject_cast<Workspace *>(notes.backend.workspace());
+        const int tabs = workspace->rowCount();
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "focusSearch"));
+        QTRY_VERIFY(field->hasActiveFocus());
+        for (int i = 0; i < 5; ++i) QTest::keyClick(notes.window, Qt::Key_Down);
+        QCOMPARE(view->property("cursor").toInt(), 4);
+        QTest::keyClick(notes.window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(notes.currentPath(), beta);
+        QCOMPARE(workspace->rowCount(), tabs + 1);
+
+        // A query that doesn't parse says why under the field.
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "focusSearch"));
+        field->setProperty("text", "line:(launch");
+        QTRY_VERIFY(!index->searchError().isEmpty());
+        auto *error = findInWindow<QQuickItem *>(view, "searchError");
+        QVERIFY(error);
+        QTRY_VERIFY(error->isVisible());
+        QCOMPARE(error->property("text").toString(), index->searchError());
+
+        // Nothing found: the empty state offers the file-name search.
+        field->setProperty("text", "zebra");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(view, "searchEmpty")->isVisible());
+
+        // The operator list puts an operator at the caret.
+        field->setProperty("text", "launch");
+        field->setProperty("cursorPosition", 6);
+        auto *help = findInWindow<QQuickItem *>(view, "searchOperatorsButton");
+        QVERIFY(help);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          help->mapToScene(help->boundingRect().center()).toPoint());
+        QQuickItem *tagOperator = nullptr;
+        QTRY_VERIFY((tagOperator = findInWindow<QQuickItem *>(notes.window, "searchOperator:tag:#"))
+                    && tagOperator->isVisible());
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          tagOperator->mapToScene(tagOperator->boundingRect().center()).toPoint());
+        QTRY_COMPARE(field->property("text").toString(), QString("launch tag:#"));
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
