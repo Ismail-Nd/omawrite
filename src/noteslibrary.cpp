@@ -140,6 +140,12 @@ NotesLibrary::NotesLibrary(Workspace *workspace) : QObject(workspace), m_workspa
         m_files.insert(path);
         schedule(75);
     });
+    connect(workspace, &Workspace::bookmarkError, this, &NotesLibrary::fail);
+    connect(workspace, &Workspace::bookmarksChanged, this, [this] {
+        m_filters.pins = m_workspace->bookmarkedFiles();
+        emit currentPinnedChanged();
+        schedule();
+    });
     connect(workspace, &Workspace::fileMoved, this, &NotesLibrary::rememberMove);
     connect(workspace, &Workspace::templateSettingsChanged, this, [this] {
         m_filters.templateFolder = m_workspace->templateFolder();
@@ -185,7 +191,7 @@ void NotesLibrary::switchRoot() {
         QCryptographicHash::hash(rootPath().toUtf8(), QCryptographicHash::Sha256).toHex()) + "/";
     QSettings settings;
     m_filters.templateFolder = m_workspace->templateFolder();
-    m_filters.pins = settings.value(m_settingsKey + "pins").toStringList();
+    m_filters.pins = m_workspace->bookmarkedFiles();
     m_filters.recent = settings.value(m_settingsKey + "recent").toStringList();
     setCurrentTag({});
     setCurrentFolder("*");
@@ -248,19 +254,16 @@ void NotesLibrary::saveHistory() {
     if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
         return;
     QSettings settings;
-    settings.setValue(m_settingsKey + "pins", m_filters.pins);
     settings.setValue(m_settingsKey + "recent", m_filters.recent);
 }
 
 void NotesLibrary::setPinned(const QString &path, bool pinned) {
     if (!NoteIndex::inside(rootPath(), path) || m_filters.pins.contains(path) == pinned)
         return;
-    m_filters.pins.removeAll(path);
     if (pinned)
-        m_filters.pins.prepend(path);
-    saveHistory();
-    emit currentPinnedChanged();
-    schedule();
+        m_workspace->addBookmark("file", path);
+    else
+        m_workspace->updateBookmarkPaths(path, {}, true);
 }
 
 void NotesLibrary::setCurrentFolder(QString folder) {
@@ -589,13 +592,12 @@ void NotesLibrary::createFolder(const QString &folder, const QString &name) {
 }
 
 void NotesLibrary::rememberMove(const QString &from, const QString &to) {
-    for (auto *list : {&m_filters.pins, &m_filters.recent}) {
-        const int at = list->indexOf(from);
-        if (at < 0)
-            continue;
-        list->removeAt(at);
-        if (!to.isEmpty() && !list->contains(to))
-            list->insert(at, to);
+    m_workspace->updateBookmarkPaths(from, to);
+    const int at = m_filters.recent.indexOf(from);
+    if (at >= 0) {
+        m_filters.recent.removeAt(at);
+        if (!to.isEmpty() && !m_filters.recent.contains(to))
+            m_filters.recent.insert(at, to);
     }
     saveHistory();
     emit currentPinnedChanged();
@@ -768,15 +770,14 @@ void NotesLibrary::exportPdf(const QString &path) {
 
 void NotesLibrary::rememberFolderMove(const QString &from, const QString &to) {
     const QString prefix = from + '/';
-    for (auto *list : {&m_filters.pins, &m_filters.recent}) {
-        for (int i = list->size() - 1; i >= 0; --i) {
-            if (!list->at(i).startsWith(prefix))
-                continue;
-            if (to.isEmpty())
-                list->removeAt(i);
-            else
-                (*list)[i] = to + '/' + list->at(i).mid(prefix.size());
-        }
+    m_workspace->updateBookmarkPaths(from, to);
+    for (int i = m_filters.recent.size() - 1; i >= 0; --i) {
+        if (!m_filters.recent.at(i).startsWith(prefix))
+            continue;
+        if (to.isEmpty())
+            m_filters.recent.removeAt(i);
+        else
+            m_filters.recent[i] = to + '/' + m_filters.recent.at(i).mid(prefix.size());
     }
     saveHistory();
     emit currentPinnedChanged();

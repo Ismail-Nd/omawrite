@@ -2,10 +2,15 @@
 #include "atomicrename.h"
 #include "backend.h"
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLockFile>
+#include <QSaveFile>
 #include <QTimer>
 #include <QWindow>
 
@@ -152,6 +157,7 @@ void Workspace::setFolder(const QUrl &url) {
     m_dailyFolder = settings.value(m_settingsKey + "dailyFolder", "Daily").toString();
     m_dailyFormat = settings.value(m_settingsKey + "dailyFormat", "YYYY-MM-DD").toString();
     m_dailyTemplate = settings.value(m_settingsKey + "dailyTemplate", "Daily.md").toString();
+    loadBookmarks();
     emit folderChanged();
     emit templateSettingsChanged();
     refresh();
@@ -344,4 +350,227 @@ void Workspace::setDailyFormat(const QString &value) {
 
 void Workspace::setDailyTemplate(const QString &value) {
     setTemplateSetting(m_dailyTemplate, "dailyTemplate", value);
+}
+
+namespace {
+bool relativeBookmarkPath(const QString &path) {
+    return !path.isEmpty() && QDir::isRelativePath(path) && QDir::cleanPath(path) == path
+        && !path.startsWith('.') && !path.contains("/.");
+}
+
+bool pinnedFile(const QJsonObject &item) {
+    return item.value("type") == "file" && item.value("subpath").toString().isEmpty();
+}
+}
+
+// Keep the tree in display order. Moving a group then moves a contiguous
+// range, and an Obsidian-style nested items array only needs building on save.
+void Workspace::loadBookmarks() {
+    m_marks.clear();
+    m_bookmarkBytes.clear();
+    const QString directory = folderPath() + "/.omawrite";
+    QFile file(directory + "/bookmarks.json");
+    if (QFileInfo(directory).isSymLink() || QFileInfo(file).isSymLink()
+        || (file.exists() && (!QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly)))) {
+        emit bookmarkError(tr("Could not read the bookmarks in this folder."));
+    } else if (file.isOpen()) {
+        m_bookmarkBytes = file.readAll();
+        const auto root = QJsonDocument::fromJson(m_bookmarkBytes).object();
+        const auto load = [&](auto &self, QJsonArray items, int depth) -> bool {
+            for (const auto &value : items) {
+                auto item = value.toObject();
+                if (item.isEmpty())
+                    return false;
+                const auto children = item.take("items");
+                m_marks.append({item, depth});
+                if (!children.isUndefined() && (!children.isArray() || !self(self, children.toArray(), depth + 1)))
+                    return false;
+            }
+            return true;
+        };
+        if (file.error() != QFile::NoError || !root.value("items").isArray()
+            || !load(load, root.value("items").toArray(), 0)) {
+            m_marks.clear();
+            m_bookmarkBytes.clear();
+            emit bookmarkError(tr("Could not read the bookmarks in this folder."));
+        }
+    } else {
+        const auto pins = QSettings().value(m_settingsKey + "pins").toStringList();
+        for (const QString &pin : pins) {
+            const QString path = QDir(folderPath()).relativeFilePath(pin);
+            if (relativeBookmarkPath(path))
+                m_marks.append({{{"type", "file"}, {"path", path}}, 0});
+        }
+        if (!m_marks.isEmpty() && qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+            saveBookmarks(m_marks);
+    }
+    emit bookmarksChanged();
+}
+
+bool Workspace::saveBookmarks(const QList<Bookmark> &marks) {
+    const auto failed = [this] {
+        emit bookmarkError(tr("Could not save bookmarks. Check permissions or reopen the folder if bookmarks changed."));
+        return false;
+    };
+    const QString dir = folderPath() + "/.omawrite";
+    if (folderPath().isEmpty() || QFileInfo(dir).isSymLink() || !QDir().mkpath(dir)
+        || QFileInfo(dir).canonicalFilePath() != dir)
+        return failed();
+    const QString path = dir + "/bookmarks.json";
+    QLockFile lock(path + ".lock");
+    QFile existing(path);
+    // Refuse to replace malformed data or edits from another window.
+    if (!lock.tryLock() || QFileInfo(path).isSymLink() || existing.exists() != !m_bookmarkBytes.isEmpty()
+        || (existing.exists() && (!QFileInfo(path).isFile() || !existing.open(QIODevice::ReadOnly)
+                                  || existing.readAll() != m_bookmarkBytes || existing.error() != QFile::NoError)))
+        return failed();
+    int i = 0;
+    const auto pack = [&](auto &self, int depth) -> QJsonArray {
+        QJsonArray items;
+        while (i < marks.size() && marks.at(i).depth == depth) {
+            auto item = marks.at(i++).item;
+            if (item.value("type") == "group" || (i < marks.size() && marks.at(i).depth > depth))
+                item.insert("items", self(self, depth + 1));
+            items.append(item);
+        }
+        return items;
+    };
+    auto root = QJsonDocument::fromJson(m_bookmarkBytes).object();
+    root.insert("items", pack(pack, 0));
+    const auto bytes = QJsonDocument(root).toJson();
+    QSaveFile output(path);
+    output.setDirectWriteFallback(false);
+    if (i != marks.size() || !output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size()
+        || !output.commit())
+        return failed();
+    m_bookmarkBytes = bytes;
+    m_marks = marks;
+    lock.unlock();
+    emit bookmarksChanged();
+    return true;
+}
+
+QVariantList Workspace::bookmarks() const {
+    QVariantList rows;
+    for (const auto &mark : m_marks) {
+        auto row = mark.item.toVariantMap();
+        const auto path = mark.item.value("path").toString();
+        row["depth"] = mark.depth;
+        row["absolutePath"] = relativeBookmarkPath(path) ? QDir(folderPath()).filePath(path) : QString();
+        row["url"] = QUrl::fromLocalFile(row["absolutePath"].toString());
+        rows.append(row);
+    }
+    return rows;
+}
+
+QStringList Workspace::bookmarkedFiles() const {
+    QStringList paths;
+    for (const auto &mark : m_marks) {
+        const QString path = mark.item.value("path").toString();
+        if (pinnedFile(mark.item) && relativeBookmarkPath(path))
+            paths.append(QDir(folderPath()).filePath(path));
+    }
+    paths.removeDuplicates();
+    return paths;
+}
+
+bool Workspace::addBookmark(const QString &type, QString value, const QString &heading, bool matchCase, bool regex) {
+    if (value.trimmed().isEmpty())
+        return false;
+    QJsonObject item{{"type", type}};
+    if (type == "file" || type == "folder") {
+        value = QDir(folderPath()).relativeFilePath(value);
+        if (!relativeBookmarkPath(value))
+            return false;
+        item.insert("path", value);
+        if (!heading.isEmpty())
+            item.insert("subpath", "#" + heading);
+    } else if (type == "search") {
+        item.insert("query", value);
+        item.insert("matchCase", matchCase);
+        item.insert("regex", regex);
+    } else if (type == "group") {
+        item.insert("title", value.trimmed());
+    } else {
+        return false;
+    }
+    for (const auto &mark : std::as_const(m_marks)) {
+        if (mark.item.value("type") == type && type != "group"
+            && mark.item.value("path") == item.value("path") && mark.item.value("subpath") == item.value("subpath")
+            && mark.item.value("query") == item.value("query") && mark.item.value("regex").toBool() == regex
+            && mark.item.value("matchCase").toBool() == matchCase)
+            return true;
+    }
+    item.insert("ctime", QDateTime::currentMSecsSinceEpoch());
+    auto marks = m_marks;
+    marks.prepend({item, 0});
+    return saveBookmarks(marks);
+}
+
+int Workspace::subtreeEnd(int index) const {
+    int end = index + 1;
+    while (end < m_marks.size() && m_marks.at(end).depth > m_marks.at(index).depth)
+        ++end;
+    return end;
+}
+
+bool Workspace::renameBookmark(int index, const QString &title) {
+    if (index < 0 || index >= m_marks.size() || title.trimmed().isEmpty())
+        return false;
+    auto marks = m_marks;
+    marks[index].item.insert("title", title.trimmed());
+    return saveBookmarks(marks);
+}
+
+bool Workspace::removeBookmark(int index) {
+    if (index < 0 || index >= m_marks.size())
+        return false;
+    auto marks = m_marks;
+    // Removing a group promotes its contents, preserving the bookmarks.
+    for (int i = index + 1, end = subtreeEnd(index); i < end; ++i)
+        --marks[i].depth;
+    marks.removeAt(index);
+    return saveBookmarks(marks);
+}
+
+bool Workspace::moveBookmark(int index, int target, const QString &placement) {
+    if (index < 0 || index >= m_marks.size() || target < 0 || target > m_marks.size())
+        return false;
+    const int end = subtreeEnd(index);
+    if (target >= index && target < end)
+        return false;
+    const bool atEnd = target == m_marks.size();
+    const bool inside = placement == "inside";
+    if (inside && (atEnd || m_marks.at(target).item.value("type") != "group"))
+        return false;
+    const int depth = atEnd ? 0 : m_marks.at(target).depth + int(inside);
+    const int delta = depth - m_marks.at(index).depth;
+    int at = atEnd || placement == "before" ? target : subtreeEnd(target);
+    auto marks = m_marks;
+    marks.remove(index, end - index);
+    if (at >= end)
+        at -= end - index;
+    for (int i = index; i < end; ++i)
+        marks.insert(at++, {m_marks.at(i).item, m_marks.at(i).depth + delta});
+    return saveBookmarks(marks);
+}
+
+void Workspace::updateBookmarkPaths(const QString &from, const QString &to, bool unpinOnly) {
+    const QDir root(folderPath());
+    const QString oldPath = root.relativeFilePath(from);
+    auto marks = m_marks;
+    bool changed = false;
+    for (int i = marks.size() - 1; i >= 0; --i) {
+        auto &item = marks[i].item;
+        const QString path = item.value("path").toString();
+        if ((unpinOnly && !pinnedFile(item)) || (path != oldPath && !path.startsWith(oldPath + '/')))
+            continue;
+        if (to.isEmpty())
+            marks.removeAt(i);
+        else
+            item.insert("path", root.relativeFilePath(to) + path.mid(oldPath.size()));
+        changed = true;
+    }
+    if (changed)
+        saveBookmarks(marks);
 }

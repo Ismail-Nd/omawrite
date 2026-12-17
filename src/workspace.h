@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QSet>
+#include <QJsonObject>
 #include <QUrl>
 #include <QVariantList>
 class Backend;
@@ -14,6 +15,7 @@ class Workspace : public QAbstractListModel {
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QString folderPath READ folderPath NOTIFY folderChanged)
     Q_PROPERTY(QVariantList files READ files NOTIFY filesChanged)
+    Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString templateFolder READ templateFolder WRITE setTemplateFolder NOTIFY templateSettingsChanged)
     Q_PROPERTY(QString dailyFolder READ dailyFolder WRITE setDailyFolder NOTIFY templateSettingsChanged)
@@ -54,7 +56,17 @@ class Workspace : public QAbstractListModel {
     void setDailyFormat(const QString &value);
     QString dailyTemplate() const { return m_dailyTemplate; }
     void setDailyTemplate(const QString &value);
+    QVariantList bookmarks() const;
+    QStringList bookmarkedFiles() const;
+    Q_INVOKABLE bool addBookmark(const QString &type, QString value, const QString &heading = {},
+                                 bool matchCase = false, bool regex = false);
+    Q_INVOKABLE bool renameBookmark(int index, const QString &title);
+    Q_INVOKABLE bool removeBookmark(int index);
+    Q_INVOKABLE bool moveBookmark(int index, int target, const QString &placement);
+    void updateBookmarkPaths(const QString &from, const QString &to, bool unpinOnly = false);
   signals:
+    void bookmarksChanged();
+    void bookmarkError(const QString &message);
     void templateSettingsChanged();
     void fileMoved(const QString &oldPath, const QString &newPath);
     void activeChanged();
@@ -77,6 +89,15 @@ class Workspace : public QAbstractListModel {
     QSet<QString> m_expanded;
     QFileSystemWatcher m_watcher;
     QString m_status;
+    struct Bookmark {
+        QJsonObject item;
+        int depth;
+    };
+    QList<Bookmark> m_marks;
+    QByteArray m_bookmarkBytes;
+    void loadBookmarks();
+    bool saveBookmarks(const QList<Bookmark> &marks);
+    int subtreeEnd(int index) const;
     QString m_settingsKey;
     void setTemplateSetting(QString &setting, const QString &key, QString value);
     QString m_templateFolder = "Templates";
