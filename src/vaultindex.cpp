@@ -1,5 +1,6 @@
 #include "vaultindex.h"
 #include "searchquery.h"
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -180,4 +181,10 @@ bool VaultIndex::setPropertyType(const QString &key, const QString &type) {
 }
 QVariantMap VaultIndex::graph() const {
     return m_index.graph();
+}
+QVariantMap VaultIndex::fileInfo(const QString &path) const {
+    const QFileInfo info(path);
+    if (path.isEmpty() || !info.isFile())
+        return {};
+    return {{"size", info.size()}, {"created", info.birthTime()}, {"modified", info.lastModified()}};
 }

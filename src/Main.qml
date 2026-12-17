@@ -561,7 +561,7 @@ ApplicationWindow {
                     onRetrySave: window.current.save()
                     goals: statsPopover
                     onWordsClicked: statsPopover.opened ? statsPopover.close() : statsPopover.open()
-                    onLinksClicked: window.showInspector()
+                    onLinksClicked: { inspector.showTab("links"); window.showInspector(); }
                     onFolderClicked: folderPath => { window.showSidebar(); sidebar.revealFolder(folderPath); }
                 }
             }
@@ -643,7 +643,7 @@ ApplicationWindow {
             onDismissed: window.focusEditor()
         }
 
-        InspectorPanel {
+        RightPanel {
             id: inspector
             objectName: "inspector"
             HoverHandler {
@@ -665,6 +665,8 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             width: Math.min(theme.inspectorWidth, window.width - theme.s(64))
             onOpenUrl: function(url) { window.workspace.openFile(url); }
+            onOpenAt: function(url, position, newTab) { window.openAt(url, position, 0, newTab); }
+            onNotify: function(text, undo) { window.showToast(text, undo); }
             onClose: { if (window.panelFloats) window.panelOverlayOpen = false; else window.inspectorVisible = false; }
         }
     }

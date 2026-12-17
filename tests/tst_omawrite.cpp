@@ -2491,6 +2491,167 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    // W2-A: the right panel's Links tab shows a backlink's line as clean
+    // text with the link marked, and clicking the card opens the note there.
+    void rightPanelLinksTabShowsBacklinkContextAndOpensIt() {
+        QTemporaryDir directory;
+        const QString roadmap = directory.filePath("Roadmap.md");
+        const QString daily = directory.filePath("Daily.md");
+        const QString dailyText = "# Daily\n\n- Met about the **[[Roadmap]]** today.\n";
+        writeFile(roadmap, "# Roadmap\n\nThe plan.\n");
+        writeFile(daily, dailyText.toUtf8());
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        QVERIFY(notes.open(roadmap));
+        auto *panel = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(panel);
+        if (!panel->isVisible())
+            QTest::keyClick(notes.window, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(panel->isVisible());
+        panel->setProperty("tab", "links");
+        QQuickItem *card = nullptr;
+        QTRY_VERIFY((card = findInWindow<QQuickItem *>(panel, "backlinkCard")));
+        QCOMPARE(card->property("title").toString(), QString("Daily"));
+        auto *context = findInWindow<QQuickItem *>(card, "linkCardContext");
+        QVERIFY(context);
+        const QString html = context->property("text").toString();
+        QVERIFY2(html.startsWith("Met about the <font color="), qPrintable(html));
+        QVERIFY2(html.contains(">Roadmap</font> today."), qPrintable(html));
+        QVERIFY(!html.contains("**") && !html.contains("[[") && !html.startsWith("-"));
+        auto *section = findInWindow<QQuickItem *>(panel, "linkedFromSection");
+        QCOMPARE(findInWindow<QQuickItem *>(section, "sectionCount")->property("text").toString(), QString("1"));
+
+        const QPointF centre = card->mapToScene(QPointF(card->width() / 2, card->height() / 2));
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QTRY_COMPARE(notes.currentPath(), daily);
+        QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), int(dailyText.indexOf("[[Roadmap]]")));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W2-A: Link on an unlinked mention writes the [[link]] into the other
+    // note (atomically when it is closed, through its editor when it is open),
+    // and the returned edit undoes it.
+    void rightPanelLinksAnUnlinkedMention() {
+        QTemporaryDir directory;
+        const QString roadmap = directory.filePath("Roadmap.md");
+        const QString plans = directory.filePath("Plans.md");
+        writeFile(roadmap, "# Roadmap\n\nThe plan.\n");
+        writeFile(plans, "# Plans\n\nThe roadmap needs work.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        QVERIFY(notes.open(roadmap));
+        auto *index = qvariant_cast<VaultIndex *>(notes.engine.rootContext()->contextProperty("vault"));
+        auto *panel = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(index && panel);
+        QVERIFY(!index->unlinkedEnabled());
+        notes.window->setProperty("inspectorVisible", true);
+        panel->setProperty("tab", "links");
+        QTRY_VERIFY(index->unlinkedEnabled());
+        QQuickItem *card = nullptr;
+        QTRY_VERIFY((card = findInWindow<QQuickItem *>(panel, "mentionCard")));
+        auto *link = findInWindow<QQuickItem *>(card, "linkMentionButton");
+        QVERIFY(link && link->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(link, "clicked"));
+        QTRY_COMPARE(readFile(plans), QByteArray("# Plans\n\nThe [[Roadmap|roadmap]] needs work.\n"));
+        // Linked now, the note moves from the mentions to LINKED FROM.
+        QTRY_VERIFY(findInWindow<QQuickItem *>(panel, "backlinkCard"));
+        QTRY_COMPARE(index->unlinked()->count(), 0);
+
+        // Undo: the edit hands back what to put where.
+        const int position = QString("# Plans\n\nThe ").size();
+        QVariantMap back = notes.library->replaceInNote(plans, position, "[[Roadmap|roadmap]]", "roadmap");
+        QVERIFY(back.value("ok").toBool());
+        QCOMPARE(readFile(plans), QByteArray("# Plans\n\nThe roadmap needs work.\n"));
+        // A stale edit is refused rather than written over the file.
+        QVERIFY(!notes.library->replaceInNote(plans, position, "[[Roadmap|roadmap]]", "roadmap").value("ok").toBool());
+
+        // Open in a tab, the editor takes the edit (and its undo) instead.
+        QTRY_COMPARE(index->unlinked()->count(), 1);
+        auto *workspace = qobject_cast<Workspace *>(notes.backend.workspace());
+        workspace->newTab(QUrl::fromLocalFile(plans));
+        QTRY_COMPARE(notes.currentPath(), plans);
+        QVariantMap edit = notes.library->linkMention(plans, position, 7, "Roadmap");
+        QVERIFY(edit.value("ok").toBool());
+        QVERIFY(edit.value("inTab").toBool());
+        QCOMPARE(notes.editor()->property("text").toString(), QString("# Plans\n\nThe [[Roadmap|roadmap]] needs work.\n"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W2-A: the Outline tab leaves out the title, marks the heading holding
+    // the caret as it moves, jumps on click and folds sections.
+    void rightPanelOutlineFollowsTheCaret() {
+        QTemporaryDir directory;
+        const QString path = directory.filePath("Plan.md");
+        const QString text = "# Plan\n\n## One\n\nfirst\n\n### Deep\n\nunder\n\n## Two\n\nsecond\n";
+        writeFile(path, text.toUtf8());
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        auto *panel = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(panel);
+        notes.window->setProperty("inspectorVisible", true);
+        panel->setProperty("tab", "outline");
+        QTRY_COMPARE(panel->property("outlineRows").toList().size(), 3);
+        QCOMPARE(panel->property("outlineRows").toList().first().toMap().value("title").toString(), QString("One"));
+
+        notes.editor()->setProperty("cursorPosition", text.indexOf("second"));
+        QTRY_COMPARE(panel->property("currentHeading").toInt(), 2);
+        notes.editor()->setProperty("cursorPosition", text.indexOf("under"));
+        QTRY_COMPARE(panel->property("currentHeading").toInt(), 1);
+        notes.editor()->setProperty("cursorPosition", text.indexOf("first"));
+        QTRY_COMPARE(panel->property("currentHeading").toInt(), 0);
+        auto *row = findInWindow<QQuickItem *>(panel, "outlineRow");
+        QVERIFY(row);
+        QCOMPARE(row->property("title").toString(), QString("One"));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(row, "outlineCurrentEdge")->isVisible());
+
+        // Clicking a row moves the caret to its heading; folding One hides Deep.
+        notes.editor()->setProperty("cursorPosition", text.indexOf("second"));
+        QTRY_COMPARE(panel->property("currentHeading").toInt(), 2);
+        QTRY_VERIFY(row->y() > 0); // laid out below the HEADINGS label
+        const QPointF centre = row->mapToScene(QPointF(row->width() / 2, row->height() / 2));
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), int(text.indexOf("## One")));
+        QVERIFY(QMetaObject::invokeMethod(panel, "setAllFolded", Q_ARG(QVariant, true)));
+        QTRY_COMPARE(panel->property("visibleOutline").toList().size(), 2);
+        QVERIFY(QMetaObject::invokeMethod(panel, "setAllFolded", Q_ARG(QVariant, false)));
+        QTRY_COMPARE(panel->property("visibleOutline").toList().size(), 3);
+        QTRY_COMPARE(panel->property("currentHeading").toInt(), 0);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // W2-A: the Info tab shows a long path on one line cut in the middle
+    // (never wrapped mid-word), the full path as its tooltip, and the tasks.
+    void rightPanelInfoShowsThePathElided() {
+        QTemporaryDir directory;
+        const QString folder = "Projects/A folder with a rather long name/Another folder deeper still";
+        QVERIFY(QDir(directory.path()).mkpath(folder));
+        const QString path = directory.filePath(folder + "/Roadmap for the year.md");
+        writeFile(path, "# Roadmap\n\n- [x] one\n- [ ] two\n- [X] three\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        auto *panel = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(panel);
+        notes.window->setProperty("inspectorVisible", true);
+        panel->setProperty("tab", "info");
+        auto *pathRow = findInWindow<QQuickItem *>(panel, "infoPath");
+        QVERIFY(pathRow);
+        auto *value = findInWindow<QQuickItem *>(pathRow, "infoValue");
+        QVERIFY(value);
+        QTRY_VERIFY(value->isVisible() && value->width() > 0);
+        QCOMPARE(value->property("text").toString(), folder + "/Roadmap for the year.md");
+        QCOMPARE(value->property("elide").toInt(), int(Qt::ElideMiddle));
+        QCOMPARE(value->property("lineCount").toInt(), 1);
+        QVERIFY(value->property("truncated").toBool());
+        QCOMPARE(pathRow->property("tip").toString(), path);
+        auto *tasks = findInWindow<QQuickItem *>(panel, "infoTasks");
+        QTRY_COMPARE(tasks->property("value").toString(), QString("2 of 3 done"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     // W2-D: the sidebar's Search view lists the vault search grouped by note,
     // marks the hits, takes operators, opens at the match and shows parse errors.
     void searchViewGroupsResultsAndOpensAtTheMatch() {

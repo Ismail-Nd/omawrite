@@ -60,6 +60,8 @@ public:
     Q_INVOKABLE QString propertyType(const QString &key) const;
     Q_INVOKABLE bool setPropertyType(const QString &key, const QString &type);
     Q_INVOKABLE QVariantMap graph() const;
+    // {size, created, modified} of a file (dates invalid when unknown), for the right panel's Info tab.
+    Q_INVOKABLE QVariantMap fileInfo(const QString &path) const;
 signals:
     void currentPathChanged();
     void unlinkedEnabledChanged();
