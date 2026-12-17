@@ -25,7 +25,7 @@ ApplicationWindow {
     // left; focus mode always starts off, so the window never opens bare.
     property bool sidebarVisible: backend.uiState("sidebarVisible", true)
     property bool inspectorVisible: backend.uiState("inspectorVisible", false)
-    property url sidebarArtSource: ""
+    readonly property url sidebarArtSource: "SidebarArt.qml"
     property bool noteListVisible: backend.uiState("noteListVisible", false)
     onNoteListVisibleChanged: backend.setUiState("noteListVisible", noteListVisible)
     property bool focusMode: false
@@ -636,7 +636,8 @@ ApplicationWindow {
                 anchors.margins: 1
                 height: theme.barHeight + theme.fieldHeight + theme.viewTabsHeight
                 active: window.sidebarArtSource.toString() !== ""
-                onActiveChanged: if (active) setSource(window.sidebarArtSource, { ui: theme })
+                source: window.sidebarArtSource
+                onLoaded: item.ui = theme
             }
             NotesSidebar {
                 id: sidebar
