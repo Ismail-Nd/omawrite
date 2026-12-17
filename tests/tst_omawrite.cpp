@@ -22,6 +22,8 @@
 
 #include "backend.h"
 #include "workspace.h"
+#include "noteslibrary.h"
+#include "translator.h"
 #include "markdownhighlighter.h"
 
 // Repeater delegates belong to the visual tree, which can differ from QObject ownership.
@@ -112,7 +114,7 @@ private slots:
     void tabsKeepIndependentDraftsAndUndoHistory() {
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty("backend", &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(),qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -140,7 +142,7 @@ private slots:
     void closingATabConfirmsBeforeDiscardingItsDraft() {
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty("backend", &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(),qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -176,7 +178,7 @@ private slots:
     void markdownToolbarPrefixesWholeLinesInOneUndoStep() {
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty("backend", &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(),qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -201,7 +203,7 @@ private slots:
         writeFile(directory.filePath("Projects/Ideas.md"), "# Ideas\n");
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty("backend", &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(),qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -279,7 +281,7 @@ private slots:
         writeFile(original,"a note");
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty("backend",&backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(),qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -511,7 +513,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -533,7 +535,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -580,7 +582,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -658,7 +660,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -701,7 +703,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -768,7 +770,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -816,7 +818,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -862,7 +864,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -898,7 +900,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -922,7 +924,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -948,7 +950,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -992,7 +994,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -1070,7 +1072,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -1148,7 +1150,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -1225,7 +1227,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -1819,7 +1821,7 @@ private slots:
         QVERIFY(!mainQmlPath.isEmpty());
 
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2009,7 +2011,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2076,7 +2078,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2118,7 +2120,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2148,7 +2150,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2178,7 +2180,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -2219,7 +2221,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -2295,7 +2297,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -2443,7 +2445,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -2670,7 +2672,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2734,7 +2736,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2771,7 +2773,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());
@@ -2804,7 +2806,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2843,7 +2845,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -2875,7 +2877,7 @@ private slots:
         Backend backend;
         backend.setDesktopTextScale(scale);
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QScopedPointer<QObject> object(component.create());
         QVERIFY2(object, qPrintable(component.errorString()));
@@ -3245,7 +3247,7 @@ private slots:
 
         Backend backend;
         QQmlEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        exposeContext(engine, backend);
         QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
@@ -3668,6 +3670,14 @@ private:
         if (editor)
             backend.attachDocument(editor->property("doc").value<QObject *>());
         return editor;
+    }
+
+    void exposeContext(QQmlEngine &engine, Backend &backend) {
+        engine.rootContext()->setContextProperty("backend", &backend);
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
+        engine.rootContext()->setContextProperty("translator",
+            new Translator(m_settingsDirectory.filePath("language"), ":/i18n", &engine));
     }
 
     static void writeFile(const QString &path, const QByteArray &contents) {

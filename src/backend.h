@@ -135,6 +135,7 @@ signals:
 private:
     friend class OmawriteTest;
     friend class Workspace;
+    friend class NotesLibrary;
 
     void loadDocumentText(const QString &text);
     qreal steppedTextZoom(int direction) const;

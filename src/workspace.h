@@ -38,7 +38,11 @@ class Workspace : public QAbstractListModel {
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool createEntry(QString name, bool directory);
     Q_INVOKABLE bool moveFile(const QString &sourcePath, const QString &destinationFolder);
+    bool relocateFile(const QString &source, const QString &folder, const QString &name);
+    int tabForPath(const QString &path) const;
+    Backend *documentAt(int index) const { return m_tabs.at(index).document; }
   signals:
+    void fileMoved(const QString &oldPath, const QString &newPath);
     void activeChanged();
     void folderChanged();
     void filesChanged();

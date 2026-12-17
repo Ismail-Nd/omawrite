@@ -27,3 +27,5 @@ HEADERS += src/translator.h
 SOURCES += src/translator.cpp
 HEADERS += src/noteindex.h
 SOURCES += src/noteindex.cpp
+HEADERS += src/noteslibrary.h
+SOURCES += src/noteslibrary.cpp

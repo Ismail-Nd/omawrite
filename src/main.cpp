@@ -16,6 +16,8 @@
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
+#include "noteslibrary.h"
+#include "workspace.h"
 
 #define OMAWRITE_VERSION "0.7.2"
 
@@ -88,6 +90,8 @@ int main(int argc, char *argv[]) {
             qWarning().noquote() << warning.toString();
     });
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+    engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
 
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty()) {

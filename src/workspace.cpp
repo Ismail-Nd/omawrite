@@ -225,14 +225,30 @@ bool Workspace::createEntry(QString name, bool directory) {
     return true;
 }
 
+int Workspace::tabForPath(const QString &path) const {
+    for (int i = 0; i < m_tabs.size(); ++i) {
+        const auto &tab = m_tabs.at(i);
+        const QUrl target = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
+        if (target.isLocalFile() && QFileInfo(target.toLocalFile()).absoluteFilePath() == path)
+            return i;
+    }
+    return -1;
+}
+
 bool Workspace::moveFile(const QString &sourcePath, const QString &destinationFolder) {
+    return relocateFile(sourcePath, destinationFolder, QFileInfo(sourcePath).fileName());
+}
+
+bool Workspace::relocateFile(const QString &sourcePath, const QString &destinationFolder,
+                             const QString &name) {
     const QString root = m_folder.toLocalFile();
     const QFileInfo source(sourcePath);
     const QFileInfo destination(destinationFolder);
     const auto inside = [&root](const QString &path) {
         return path == root || path.startsWith(root + "/");
     };
-    if (root.isEmpty() || !source.isFile() || source.isSymLink() ||
+    if (name.isEmpty() || name == "." || name == ".." || name.contains('/') ||
+        root.isEmpty() || !source.isFile() || source.isSymLink() ||
         !inside(source.canonicalFilePath()) || !destination.isDir() ||
         !inside(destination.canonicalFilePath())) {
         error("Move notes only into folders inside your notes folder.");
@@ -240,7 +256,7 @@ bool Workspace::moveFile(const QString &sourcePath, const QString &destinationFo
     }
     const QString oldPath = source.canonicalFilePath();
     const QString folder = destination.canonicalFilePath();
-    const QString newPath = QDir(folder).filePath(source.fileName());
+    const QString newPath = QDir(folder).filePath(name);
     if (oldPath == newPath) {
         error("");
         return true;
@@ -249,12 +265,9 @@ bool Workspace::moveFile(const QString &sourcePath, const QString &destinationFo
         error("A file with that name already exists in the destination folder. Nothing was moved.");
         return false;
     }
-    for (const auto &tab : m_tabs) {
-        const QUrl target = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
-        if (target.isLocalFile() && QFileInfo(target.toLocalFile()).absoluteFilePath() == newPath) {
-            error("The destination is already open in another tab. Close that tab first.");
-            return false;
-        }
+    if (tabForPath(newPath) >= 0) {
+        error("The destination is already open in another tab. Close that tab first.");
+        return false;
     }
     // QFile::rename refuses to overwrite an existing destination, including one
     // created after the check above. Keep the document and its undo stack intact.
@@ -276,6 +289,7 @@ bool Workspace::moveFile(const QString &sourcePath, const QString &destinationFo
                 b->writeRecovery();
         }
     }
+    emit fileMoved(oldPath, newPath);
     QString ancestor = folder;
     while (ancestor != root && ancestor != "/") {
         m_expanded.insert(ancestor);

@@ -1,0 +1,148 @@
+#pragma once
+
+#include "noteindex.h"
+#include <QAbstractListModel>
+#include <QFileSystemWatcher>
+#include <QTimer>
+
+class Workspace;
+class Backend;
+
+class NotesModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+public:
+    using Rows = QList<QVariantMap>;
+    explicit NotesModel(const QList<QByteArray> &roles = {});
+    int count() const { return m_rows.size(); }
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : count(); }
+    QHash<int, QByteArray> roleNames() const override { return m_roles; }
+    QVariant data(const QModelIndex &index, int role) const override;
+    Q_INVOKABLE QVariantMap get(int index) const { return m_rows.value(index); }
+    void replace(const Rows &rows);
+
+signals:
+    void countChanged();
+
+private:
+    Rows m_rows;
+    QHash<int, QByteArray> m_roles;
+};
+
+class NotesLibrary : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString rootPath READ rootPath NOTIFY rootPathChanged)
+    Q_PROPERTY(bool indexing READ indexing NOTIFY indexingChanged)
+    Q_PROPERTY(int noteCount READ noteCount NOTIFY noteCountChanged)
+    Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
+    Q_PROPERTY(bool currentPinned READ currentPinned NOTIFY currentPinnedChanged)
+    Q_PROPERTY(QString currentFolder READ currentFolder WRITE setCurrentFolder NOTIFY currentFolderChanged)
+    Q_PROPERTY(QString currentTag READ currentTag WRITE setCurrentTag NOTIFY currentTagChanged)
+    Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY sortByChanged)
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
+    Q_PROPERTY(QString quickQuery READ quickQuery WRITE setQuickQuery NOTIFY quickQueryChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(NotesModel *folders READ folders CONSTANT)
+    Q_PROPERTY(NotesModel *tags READ tags CONSTANT)
+    Q_PROPERTY(NotesModel *noteList READ noteList CONSTANT)
+    Q_PROPERTY(NotesModel *searchResults READ searchResults CONSTANT)
+    Q_PROPERTY(NotesModel *quickResults READ quickResults CONSTANT)
+    Q_PROPERTY(NotesModel *backlinks READ backlinks CONSTANT)
+    Q_PROPERTY(NotesModel *pinned READ pinned CONSTANT)
+    Q_PROPERTY(NotesModel *recent READ recent CONSTANT)
+    Q_PROPERTY(NotesModel *templates READ templates CONSTANT)
+
+public:
+    explicit NotesLibrary(Workspace *workspace);
+    QString rootPath() const { return m_index.root; }
+    bool indexing() const { return m_indexing; }
+    int noteCount() const { return m_index.notes.size(); }
+    QString currentPath() const { return m_filters.current; }
+    bool currentPinned() const { return m_filters.pins.contains(currentPath()); }
+    QString currentFolder() const { return m_filters.folder; }
+    QString currentTag() const { return m_filters.tag; }
+    QString sortBy() const { return m_filters.sort; }
+    QString searchQuery() const { return m_filters.search; }
+    QString quickQuery() const { return m_filters.quick; }
+    QString error() const { return m_error; }
+    void setCurrentFolder(QString folder);
+    void setCurrentTag(QString tag);
+    void setSortBy(const QString &sort);
+    void setSearchQuery(const QString &query);
+    void setQuickQuery(const QString &query);
+    NotesModel *folders() { return &m_folders; }
+    NotesModel *tags() { return &m_tags; }
+    NotesModel *noteList() { return &m_noteList; }
+    NotesModel *searchResults() { return &m_searchResults; }
+    NotesModel *quickResults() { return &m_quickResults; }
+    NotesModel *backlinks() { return &m_backlinks; }
+    NotesModel *pinned() { return &m_pinned; }
+    NotesModel *recent() { return &m_recent; }
+    NotesModel *templates() { return &m_templates; }
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void setPinned(const QString &path, bool pinned);
+    Q_INVOKABLE QString resolveWikiLink(const QString &name) const;
+    Q_INVOKABLE void openNote(const QString &path);
+    Q_INVOKABLE void createNote(const QString &folder, const QString &title);
+    Q_INVOKABLE void createFolder(const QString &folder, const QString &name);
+    Q_INVOKABLE void renameNote(const QString &path, const QString &name, bool updateLinks = false);
+    Q_INVOKABLE void moveNote(const QString &path, const QString &folder);
+    Q_INVOKABLE void trashNote(const QString &path);
+    Q_INVOKABLE void openDailyNote();
+    Q_INVOKABLE void createFromTemplate(const QString &templatePath, const QString &folder, const QString &title);
+    Q_INVOKABLE void exportHtml(const QString &path);
+    Q_INVOKABLE void exportPdf(const QString &path);
+
+signals:
+    void rootPathChanged();
+    void indexingChanged();
+    void noteCountChanged();
+    void currentPathChanged();
+    void currentPinnedChanged();
+    void currentFolderChanged();
+    void currentTagChanged();
+    void sortByChanged();
+    void searchQueryChanged();
+    void quickQueryChanged();
+    void errorChanged();
+    void failed(const QString &message);
+    void completed(const QString &action, const QString &path);
+
+private:
+    struct Filters {
+        QString current, folder = "*", tag, sort = "modified", search, quick;
+        QStringList pins, recent;
+    };
+    struct Views {
+        NotesModel::Rows folders, tags, notes, search, quick, backlinks, pins, recent, templates;
+        void build(const NoteIndex &index, const Filters &filters);
+    };
+    void switchRoot();
+    void followTab();
+    void followPath();
+    void saveHistory();
+    void schedule(int delay = 0);
+    void rebuild();
+    void apply(const Views &views);
+    void updateWatchers();
+    void fail(const QString &message);
+    void rememberMove(const QString &from, const QString &to);
+    void create(const QString &action, const QString &folder, const QString &title, const QString &source = {});
+    void exportDocument(const QString &path, bool pdf);
+    Workspace *m_workspace;
+    QMetaObject::Connection m_urlConnection;
+    NoteIndex m_index;
+    Filters m_filters;
+    QString m_error, m_settingsKey;
+    QFileSystemWatcher m_watcher;
+    QTimer m_debounce;
+    QSet<QString> m_files, m_dirs;
+    bool m_rescan = false;
+    bool m_indexing = false;
+    bool m_running = false;
+    int m_revision = 0;
+    NotesModel m_folders{{"path", "folder", "name", "depth", "noteCount"}};
+    NotesModel m_tags{{"tag", "noteCount"}};
+    NotesModel m_noteList, m_searchResults, m_quickResults, m_backlinks, m_pinned, m_recent, m_templates;
+};
