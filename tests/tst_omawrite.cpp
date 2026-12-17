@@ -1,4 +1,8 @@
 #include <QtTest>
+#include <QSaveFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScopeGuard>
 #include <QThreadPool>
 #include <QSignalSpy>
@@ -75,6 +79,204 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                            m_settingsDirectory.path());
+    }
+
+    void indexesNotesAndRanksFuzzyMatches() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("Projects/Ideas"));
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString path = dir.filePath("Projects/Ideas/One.md");
+        writeFile(path, "---\ntags: [Work, art]\n---\n# Café noir\nÎn țară, TARA! #work #glossary\n"
+                        "`#code [[literal]]`\n~~~\n# ignored\n#hidden\n~~~\n");
+        writeFile(dir.filePath("Two.MD"), "---\ntags:\n  - work\n---\n# Culture of northern regions\n");
+        writeFile(dir.filePath("Readme.txt"), "# Not a library note");
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        NotesLibrary notes(workspace);
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        notes.setSortBy("title");
+        QTRY_COMPARE(notes.noteList()->count(), 2);
+        QCOMPARE(notes.folders()->count(), 2);
+        QCOMPARE(notes.folders()->get(1).value("depth").toInt(), 1);
+        QCOMPARE(notes.folders()->get(1).value("noteCount").toInt(), 1);
+        QCOMPARE(notes.tags()->count(), 3);
+        QCOMPARE(notes.tags()->get(2).value("tag").toString(), "work");
+        QCOMPARE(notes.tags()->get(2).value("noteCount").toInt(), 2);
+        const auto row = notes.noteList()->get(0);
+        QCOMPARE(row.value("title").toString(), "Café noir");
+        QCOMPARE(row.value("folder").toString(), "Projects/Ideas");
+        QVERIFY(row.value("snippet").toString().startsWith("În țară"));
+        QVERIFY(row.value("wordCount").toInt() > 0);
+        QVERIFY(row.value("links").toStringList().isEmpty());
+        QCOMPARE(notes.noteList()->get(1).value("folder").toString(), QString());
+        notes.setSearchQuery("TaRa");
+        notes.setQuickQuery("cnr");
+        QTRY_COMPARE(notes.searchResults()->count(), 1);
+        const auto result = notes.searchResults()->get(0);
+        QCOMPARE(result.value("matchCount").toInt(), 2);
+        const auto ranges = result.value("matchRanges").toList();
+        QCOMPARE(ranges.size(), 2);
+        QCOMPARE(result.value("snippet").toString().mid(ranges.first().toMap().value("start").toInt(), 4), "țară");
+        QCOMPARE(notes.quickResults()->count(), 2);
+        QCOMPARE(notes.quickResults()->get(0).value("path").toString(), path);
+        notes.setQuickQuery("pjid");
+        notes.setCurrentFolder("");
+        QTRY_COMPARE(notes.quickResults()->count(), 1);
+        QTRY_COMPARE(notes.noteList()->count(), 1);
+        notes.setCurrentFolder("*");
+        notes.setCurrentTag("#ART");
+        QTRY_COMPARE(notes.noteList()->get(0).value("path").toString(), path);
+    }
+
+    void followsBacklinksAndRenamesOnlyWikiTargets() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("Sub"));
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString path = dir.filePath("Original.md");
+        const QString ref = dir.filePath("Sub/Reference.md");
+        writeFile(path, "# Original\n");
+        writeFile(ref, "[[Original#Section|Read]] [[Original.md]]\r\n`[[Original]]`\r\n");
+        writeFile(dir.filePath("Markdown.md"), "[here](Original.md#intro)");
+        writeFile(dir.filePath("Skip.md"), "[outside](https://example.org/Original.md)");
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary notes(workspace);
+        backend.open(QUrl::fromLocalFile(path));
+        QTRY_COMPARE(notes.backlinks()->count(), 2);
+        QCOMPARE(notes.resolveWikiLink("[[Original#Title|alias]]"), path);
+        notes.setPinned(path, true);
+        QTRY_COMPARE(notes.pinned()->count(), 1);
+        QSignalSpy completed(&notes, &NotesLibrary::completed);
+        QSignalSpy failed(&notes, &NotesLibrary::failed);
+        notes.renameNote(path, "Updated", true);
+        QTRY_COMPARE(completed.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(readFile(ref), QByteArray("[[Updated#Section|Read]] [[Updated.md]]\r\n`[[Original]]`\r\n"));
+        QCOMPARE(readFile(dir.filePath("Markdown.md")), QByteArray("[here](Original.md#intro)"));
+        const QString renamed = dir.filePath("Updated.md");
+        QCOMPARE(notes.currentPath(), renamed);
+        QCOMPARE(backend.fileUrl().toLocalFile(), renamed);
+        QVERIFY(notes.currentPinned());
+        QTRY_COMPARE(notes.backlinks()->count(), 1);
+        notes.moveNote(renamed, "Sub");
+        QCOMPARE(notes.currentPath(), dir.filePath("Sub/Updated.md"));
+        NotesLibrary reopened(workspace);
+        QTRY_COMPARE(reopened.pinned()->count(), 1);
+        QCOMPARE(reopened.recent()->get(0).value("path").toString(), notes.currentPath());
+    }
+
+    void createsNotesAtomicallyAndUsesDailyTemplate() {
+        QTemporaryDir dir, outside;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        QVERIFY(QDir(dir.path()).mkdir("templates"));
+        QVERIFY(QFile::link(outside.path(), dir.filePath("escape")));
+        writeFile(dir.filePath("templates/Daily.md"), "# Journal {{title}}\n{{date}}");
+        writeFile(dir.filePath("Plan.md"), "untouched");
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary notes(workspace);
+        QSignalSpy completed(&notes, &NotesLibrary::completed);
+        QSignalSpy failed(&notes, &NotesLibrary::failed);
+        QTRY_COMPARE(notes.templates()->count(), 1);
+        notes.createNote("", "Plan");
+        notes.createNote("", "Plan.md");
+        QTRY_COMPARE(completed.count(), 2);
+        QCOMPARE(readFile(dir.filePath("Plan.md")), QByteArray("untouched"));
+        QCOMPARE(readFile(dir.filePath("Plan 2.md")), QByteArray("# Plan\n\n"));
+        QCOMPARE(readFile(dir.filePath("Plan 3.md")), QByteArray("# Plan\n\n"));
+        notes.createNote("escape", "Outside");
+        notes.createNote("", "../Outside");
+        QTRY_COMPARE(failed.count(), 2);
+        QVERIFY(!QFileInfo::exists(outside.filePath("Outside.md")));
+        notes.openDailyNote();
+        QTRY_COMPARE(completed.count(), 3);
+        const QString today = QDate::currentDate().toString(Qt::ISODate);
+        const QString daily = dir.filePath("Daily/" + today + ".md");
+        QCOMPARE(readFile(daily), ("# Journal " + today + "\n" + today).toUtf8());
+        writeFile(daily, "keep this");
+        notes.openDailyNote();
+        QTRY_COMPARE(completed.count(), 4);
+        QCOMPARE(readFile(daily), QByteArray("keep this"));
+        QCOMPARE(workspace->rowCount(), 4);
+        notes.createFromTemplate(dir.filePath("templates/Daily.md"), "", "Custom");
+        QTRY_COMPARE(completed.count(), 5);
+        QCOMPARE(readFile(dir.filePath("Custom.md")), ("# Journal Custom\n" + today).toUtf8());
+    }
+
+    void watchesExternalChangesAndSwitchesRoots() {
+        QTemporaryDir dir, other;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary notes(workspace);
+        const QString file = dir.filePath("New/Watch.md");
+        QVERIFY(QDir(dir.path()).mkdir("New"));
+        writeFile(file, "# First");
+        QTRY_COMPARE(notes.noteList()->get(0).value("title").toString(), "First");
+        writeFile(file, "# Other");
+        QTRY_COMPARE(notes.noteList()->get(0).value("title").toString(), "Other");
+        QSaveFile replacement(file);
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        replacement.write("# Replaced");
+        QVERIFY(replacement.commit());
+        QTRY_COMPARE(notes.noteList()->get(0).value("title").toString(), "Replaced");
+        writeFile(file, "# Again");
+        QTRY_COMPARE(notes.noteList()->get(0).value("title").toString(), "Again");
+        QVERIFY(QFile::remove(file));
+        QTRY_COMPARE(notes.noteCount(), 0);
+        writeFile(other.filePath("Elsewhere.md"), "Other folder");
+        workspace->setFolder(QUrl::fromLocalFile(other.path()));
+        QTRY_COMPARE(notes.noteList()->get(0).value("title").toString(), "Elsewhere");
+        QCOMPARE(notes.folders()->count(), 0);
+    }
+
+    void exportsLiveTextAndReportsOutline() {
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        NotesLibrary notes(workspace);
+        QTemporaryDir dir;
+        const QString text = "# Hello\n\n## Section\n😀\n```\n# Ignore\n```";
+        editor->setProperty("text", text);
+        QVERIFY(backend.editorTextChanged());
+        QTRY_COMPARE(backend.outline().size(), 2);
+        QCOMPARE(backend.outline().at(1).toMap().value("position").toInt(), text.indexOf("##"));
+        QCOMPARE(backend.characterCount(), text.size() - 1);
+        QCOMPARE(backend.readingMinutes(), 1);
+        QSignalSpy completed(&notes, &NotesLibrary::completed);
+        notes.exportHtml(QUrl::fromLocalFile(dir.filePath("result.html")).toString());
+        notes.exportPdf(dir.filePath("result.pdf"));
+        QTRY_COMPARE(completed.count(), 2);
+        QVERIFY(readFile(dir.filePath("result.html")).contains("Section"));
+        QVERIFY(readFile(dir.filePath("result.pdf")).startsWith("%PDF-"));
+        backend.discardRecovery();
+    }
+
+    void listsSearchesAndFindsBacklinksAsJson() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        QSettings().setValue("workspace/folder", QUrl::fromLocalFile(dir.path()));
+        writeFile(dir.filePath("A.md"), "# Café");
+        writeFile(dir.filePath("B.md"), "[[A]]");
+        const auto run = [&](QStringList args) {
+            QString output, error;
+            QTextStream out(&output), err(&error);
+            args.append("--json");
+            if (Cli::runNotes(args, out, err) != 0)
+                return QJsonArray();
+            return QJsonDocument::fromJson(output.toUtf8()).array();
+        };
+        QCOMPARE(run({"list"}).size(), 2);
+        const auto search = run({"search", "CAFE"});
+        QCOMPARE(search.size(), 1);
+        QCOMPARE(search.first().toObject().value("title").toString(), "Café");
+        const auto backlinks = run({"backlinks", "A.md"});
+        QCOMPARE(backlinks.size(), 1);
+        QCOMPARE(backlinks.first().toObject().value("relativePath").toString(), "B.md");
     }
 
     void workspaceCreatesNotesWithoutEscapingTheFolder() {
