@@ -410,8 +410,10 @@ Popup {
                         if (!isNaN(date.getTime())) propertyPopup.month = date;
                     }
                 }
-                Keys.onBackspacePressed: event => {
+                Keys.onPressed: event => {
+                    if (event.key !== Qt.Key_Backspace) return;
                     if (propertyPopup.listing && !text && propertyPopup.items.length) {
+                        event.accepted = true;
                         text = propertyPopup.items[propertyPopup.items.length - 1];
                         propertyPopup.items = propertyPopup.items.slice(0, -1);
                     } else event.accepted = false;
