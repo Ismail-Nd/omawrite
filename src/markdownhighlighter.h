@@ -5,6 +5,8 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 
+#include <functional>
+
 class MarkdownHighlighter : public QSyntaxHighlighter {
     Q_OBJECT
 
@@ -17,12 +19,19 @@ public:
     void setCaret(int position);
     void refreshFont();
 
+    // Says whether a wiki link's target names a note, so links to missing
+    // notes can look different. Without one every link looks resolved.
+    using WikiResolver = std::function<bool(const QString &target)>;
+    void setWikiResolver(WikiResolver resolver);
+    // Restyles only the lines holding a wiki link, after the notes changed.
+    void refreshWikiLinks();
+
     struct Span {
         int start;
         int length;
     };
 
-    enum class InlineKind { Bold, Italic, Strikethrough, Link };
+    enum class InlineKind { Bold, Italic, Strikethrough, Link, WikiLink };
 
     // Carried from block to block so a fenced run of code knows it is inside
     // one. Stored on the block, which is where Backend reads it.
@@ -43,6 +52,9 @@ public:
     // sits in.
     static QList<InlineMarkup> inlineMarkup(const QString &text);
     static QString linkUrlAt(const QString &text, int position);
+    // The target of the [[wiki link]] at or against position, without its
+    // alias; empty when there is none.
+    static QString wikiTargetAt(const QString &text, int position);
 
     // Inline code spans, backticks included.
     static QList<Span> codeSpans(const QString &text);
@@ -68,6 +80,7 @@ private:
     void highlightMarkers(const QString &text);
     void highlightInline(const QString &text);
     void highlightSearch(const QString &text);
+    bool caretInCurrentBlock() const;
 
     bool m_darkMode = true;
     QString m_customBackground;
@@ -83,6 +96,10 @@ private:
     QTextCharFormat m_fenceFormat;
     QTextCharFormat m_quoteFormat;
     QTextCharFormat m_linkFormat;
+    QTextCharFormat m_missingLinkFormat;
+    QTextCharFormat m_taskBoxFormat;
+    QTextCharFormat m_taskDoneFormat;
+    WikiResolver m_wikiResolver;
     QString m_searchQuery;
     int m_currentMatchStart = -1;
     // Moves with edits, so it still finds the block the current match was

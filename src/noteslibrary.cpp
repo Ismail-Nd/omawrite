@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QSaveFile>
 #include <QPdfWriter>
+#include <QPointer>
 #include <QTextDocument>
 #include <QPageSize>
 #include <QRegularExpression>
@@ -137,8 +138,29 @@ NotesLibrary::NotesLibrary(Workspace *workspace) : QObject(workspace), m_workspa
     connect(workspace, &Workspace::fileMoved, this, &NotesLibrary::rememberMove);
     connect(workspace, &Workspace::folderChanged, this, &NotesLibrary::switchRoot);
     connect(workspace, &Workspace::activeChanged, this, &NotesLibrary::followTab);
+    connect(workspace, &QAbstractItemModel::rowsInserted, this, &NotesLibrary::shareWikiResolver);
     switchRoot();
     followTab();
+    shareWikiResolver();
+}
+
+// Every open note asks the library whether its [[links]] name a note, from
+// where that note lives, so links to missing notes can look different.
+void NotesLibrary::shareWikiResolver() {
+    const QPointer<NotesLibrary> library(this);
+    for (int i = 0; i < m_workspace->rowCount(); ++i) {
+        Backend *document = m_workspace->documentAt(i);
+        const QPointer<Backend> source(document);
+        document->setWikiResolver([library, source](const QString &target) {
+            // Until the first scan lands nothing is known missing.
+            if (!library || library->rootPath().isEmpty()
+                    || (library->m_index.notes.isEmpty() && library->indexing()))
+                return true;
+            const QString from = source ? source->fileUrl().toLocalFile() : QString();
+            const QString base = NoteIndex::inside(library->rootPath(), from) ? from : QString();
+            return !library->m_index.resolve(target, base).isEmpty();
+        });
+    }
 }
 
 void NotesLibrary::switchRoot() {
@@ -318,6 +340,7 @@ void NotesLibrary::rebuild() {
                     emit noteCountChanged();
                 if (!m_index.error.isEmpty())
                     fail(m_index.error);
+                shareWikiResolver();
             }
             if (revision == m_revision)
                 apply(result.views);
@@ -328,6 +351,7 @@ void NotesLibrary::rebuild() {
         } else if (m_indexing) {
             m_indexing = false;
             emit indexingChanged();
+            shareWikiResolver();
         }
     });
 }

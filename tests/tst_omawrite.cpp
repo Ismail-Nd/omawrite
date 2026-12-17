@@ -2062,9 +2062,12 @@ private slots:
             }
             return hidden;
         };
-        for (int blockNumber : {0, 1, 2, 4, 5, 6})
+        for (int blockNumber : {0, 1, 2, 5, 6})
             QCOMPARE(hiddenIn(blockNumber), 0);
         QCOMPARE(hiddenIn(3), 2);
+        // Away from the caret a code span hides its backticks, but never the
+        // asterisks inside it.
+        QCOMPARE(hiddenIn(4), 2);
 
         // Removing a fence rehighlights the following blocks as prose.
         QTextCursor cursor(&document);

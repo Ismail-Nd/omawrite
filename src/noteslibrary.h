@@ -121,6 +121,7 @@ private:
     void switchRoot();
     void followTab();
     void followPath();
+    void shareWikiResolver();
     void saveHistory();
     void schedule(int delay = 0);
     void rebuild();

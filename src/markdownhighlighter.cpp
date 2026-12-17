@@ -111,6 +111,25 @@ void MarkdownHighlighter::setCaret(int position) {
     rehighlightBlock(entered);
 }
 
+void MarkdownHighlighter::setWikiResolver(WikiResolver resolver) {
+    m_wikiResolver = std::move(resolver);
+    refreshWikiLinks();
+}
+
+void MarkdownHighlighter::refreshWikiLinks() {
+    QTextDocument *doc = document();
+    if (!doc)
+        return;
+    for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
+        if (block.text().contains(QLatin1String("[[")))
+            rehighlightBlock(block);
+    }
+}
+
+bool MarkdownHighlighter::caretInCurrentBlock() const {
+    return !m_caret.isNull() && m_caret.block() == currentBlock();
+}
+
 void MarkdownHighlighter::rebuildFormats() {
     const QColor marker = m_darkMode ? QColor(QStringLiteral("#4f525a"))
                                      : QColor(QStringLiteral("#aeb1b5"));
@@ -166,6 +185,22 @@ void MarkdownHighlighter::rebuildFormats() {
     m_linkFormat = QTextCharFormat();
     m_linkFormat.setForeground(link);
     m_linkFormat.setFontUnderline(true);
+
+    // A link to a note that isn't there yet: quieter, with a dashed line, so
+    // it reads as a link still to be made.
+    m_missingLinkFormat = QTextCharFormat();
+    QColor missing = link;
+    missing.setAlphaF(0.55);
+    m_missingLinkFormat.setForeground(missing);
+    m_missingLinkFormat.setFontUnderline(true);
+    m_missingLinkFormat.setUnderlineStyle(QTextCharFormat::DashUnderline);
+
+    m_taskBoxFormat = QTextCharFormat();
+    m_taskBoxFormat.setForeground(link);
+
+    m_taskDoneFormat = QTextCharFormat();
+    m_taskDoneFormat.setForeground(marker);
+    m_taskDoneFormat.setFontStrikeOut(true);
 
     m_searchFormat = QTextCharFormat();
     m_searchFormat.setBackground(m_darkMode ? QColor(QStringLiteral("#725b18"))
@@ -366,8 +401,10 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression headingRe(QStringLiteral("^(#{1,6})(\\s+)(.*)$"));
         const QRegularExpressionMatch heading = headingRe.match(text);
         if (heading.hasMatch()) {
+            // The #s show only on the caret's line, as Obsidian and Bear do;
+            // elsewhere the heading reads as a heading.
             setFormat(0, heading.capturedLength(1) + heading.capturedLength(2),
-                      m_markerFormat);
+                      caretInCurrentBlock() ? m_markerFormat : m_hiddenMarkerFormat);
             setFormat(heading.capturedStart(3), heading.capturedLength(3),
                       m_headingFormat);
             return;
@@ -386,10 +423,17 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
     if (firstChar == QLatin1Char('-') || firstChar == QLatin1Char('+')
             || firstChar == QLatin1Char('*') || firstChar.isDigit()) {
         static const QRegularExpression listRe(
-            QStringLiteral("^(\\s*(?:[-+*]|\\d+[.)])\\s+)(.*)$"));
+            QStringLiteral("^(\\s*(?:[-+*]|\\d+[.)])\\s+)(\\[[ xX]\\](?=\\s|$))?(.*)$"));
         const QRegularExpressionMatch list = listRe.match(text);
-        if (list.hasMatch())
+        if (list.hasMatch()) {
             setFormat(0, list.capturedLength(1), m_markerFormat);
+            // A task's box takes the accent, and a done task recedes.
+            if (list.capturedLength(2) > 0) {
+                setFormat(list.capturedStart(2), 3, m_taskBoxFormat);
+                if (text.at(list.capturedStart(2) + 1) != QLatin1Char(' '))
+                    setFormat(list.capturedStart(3), list.capturedLength(3), m_taskDoneFormat);
+            }
+        }
     }
 
     if (isThematicBreak(text))
@@ -435,11 +479,14 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
                          return a.content.length > b.content.length;
                      });
     for (const InlineMarkup &item : markup) {
+        const bool missing = item.kind == InlineKind::WikiLink && m_wikiResolver
+            && !m_wikiResolver(text.mid(item.destination.start, item.destination.length));
         const QTextCharFormat &contentFormat =
             item.kind == InlineKind::Bold ? m_boldFormat
             : item.kind == InlineKind::Italic ? m_italicFormat
             : item.kind == InlineKind::Strikethrough ? struck
-                                                     : m_linkFormat;
+            : missing ? m_missingLinkFormat
+                      : m_linkFormat;
         for (int i = item.content.start; i < item.content.start + item.content.length; ++i) {
             if (!inCode[i] || item.kind == InlineKind::Strikethrough)
                 mergeFormat(i, contentFormat);
@@ -447,8 +494,16 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
     }
 
     // Last, so no enclosing style shows a marker that should be hidden.
-    const int caret = !m_caret.isNull() && m_caret.block() == currentBlock()
-        ? m_caret.positionInBlock() : -1;
+    const int caret = caretInCurrentBlock() ? m_caret.positionInBlock() : -1;
+    // A code span's backticks show only with the caret in or against it.
+    for (const Span &code : codeSpans(text)) {
+        const int end = code.start + code.length;
+        if (caret >= code.start && caret <= end)
+            continue;
+        // Hidden on the code's own panel, so the span keeps its shape.
+        for (int i : {code.start, end - 1})
+            mergeFormat(i, m_hiddenMarkerFormat);
+    }
     for (const InlineMarkup &item : markup) {
         const bool atCaret = caret >= item.markers[0].start
             && caret <= item.markers[1].start + item.markers[1].length;
@@ -536,6 +591,29 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(const
     // the outer two asterisks of each run are bold, the inner one italic. Its
     // runs are then masked so the patterns below do not split them again.
     QString unclaimed = text;
+
+    // [[Target]] and [[Target|alias]]: the alias is what shows, so the target
+    // and its bar hide with the brackets. The whole link is then masked, so
+    // underscores in a note's name are not taken for emphasis.
+    if (text.contains(QLatin1String("[["))) {
+        static const QRegularExpression wikiRe(
+            QStringLiteral("\\[\\[([^\\[\\]\\n|]+)(?:\\|([^\\[\\]\\n]+))?\\]\\]"));
+        QRegularExpressionMatchIterator wikiMatches = wikiRe.globalMatch(text);
+        while (wikiMatches.hasNext()) {
+            const QRegularExpressionMatch match = wikiMatches.next();
+            const Span whole = span(match, 0);
+            const int end = whole.start + whole.length;
+            const bool aliased = match.capturedStart(2) >= 0;
+            const Span content = aliased ? span(match, 2) : span(match, 1);
+            if (!append({InlineKind::WikiLink, content,
+                         {{whole.start, content.start - whole.start}, {end - 2, 2}},
+                         span(match, 1)}))
+                continue;
+            for (int i = whole.start; i < end; ++i)
+                unclaimed[i] = QChar::ObjectReplacementCharacter;
+        }
+    }
+
     static const QRegularExpression boldItalicRe(
         QStringLiteral("(?<!\\*)\\*\\*\\*(?![\\s*])(.*?[^\\s*])\\*\\*\\*(?!\\*)"));
     QRegularExpressionMatchIterator boldItalicMatches = boldItalicRe.globalMatch(text);
@@ -607,6 +685,17 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(const
     }
 
     return markup;
+}
+
+QString MarkdownHighlighter::wikiTargetAt(const QString &text, int position) {
+    if (!text.contains(QLatin1String("[[")))
+        return {};
+    for (const InlineMarkup &item : inlineMarkup(text)) {
+        if (item.kind == InlineKind::WikiLink && position >= item.markers[0].start
+                && position <= item.markers[1].start + item.markers[1].length)
+            return text.mid(item.destination.start, item.destination.length).trimmed();
+    }
+    return {};
 }
 
 QString MarkdownHighlighter::linkUrlAt(const QString &text, int position) {

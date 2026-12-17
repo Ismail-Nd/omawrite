@@ -283,6 +283,8 @@ void Backend::attachDocument(QObject *textDocument) {
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
                             m_themeCodeBackground);
     m_highlighter->setCaret(m_caretPosition);
+    if (m_wikiResolver)
+        m_highlighter->setWikiResolver(m_wikiResolver);
 
     connect(m_document, &QTextDocument::contentsChange, this,
             [this](int position, int, int charsAdded) {
@@ -604,6 +606,65 @@ QVariantMap Backend::emphasisSpanAt(int position, const QString &marker) const {
                 {QStringLiteral("textEnd"), base + textEnd}};
     }
     return {};
+}
+
+QString Backend::wikiLinkAt(int position) const {
+    if (!m_document)
+        return {};
+    const QTextBlock block =
+        m_document->findBlock(qBound(0, position, m_document->characterCount() - 1));
+    if (!block.isValid() || block.userState() >= MarkdownHighlighter::InsideFence
+            || block.previous().userState() >= MarkdownHighlighter::InsideFence)
+        return {};
+    return MarkdownHighlighter::wikiTargetAt(block.text(), position - block.position());
+}
+
+bool Backend::toggleTask(int position, bool onBoxOnly) {
+    if (!m_document)
+        return false;
+    const QTextBlock block =
+        m_document->findBlock(qBound(0, position, m_document->characterCount() - 1));
+    if (!block.isValid() || block.userState() >= MarkdownHighlighter::InsideFence
+            || block.previous().userState() >= MarkdownHighlighter::InsideFence)
+        return false;
+    static const QRegularExpression taskRe(
+        QStringLiteral("^\\s*(?:[-+*]|\\d+[.)])\\s+\\[([ xX])\\](?=\\s|$)"));
+    const QRegularExpressionMatch match = taskRe.match(block.text());
+    if (!match.hasMatch())
+        return false;
+    const int offset = position - block.position();
+    if (onBoxOnly && (offset < match.capturedStart(1) - 1 || offset > match.capturedEnd(1) + 1))
+        return false;
+    QTextCursor cursor(m_document);
+    cursor.beginEditBlock();
+    cursor.setPosition(block.position() + match.capturedStart(1));
+    cursor.setPosition(block.position() + match.capturedEnd(1), QTextCursor::KeepAnchor);
+    cursor.insertText(match.captured(1) == QLatin1String(" ") ? QStringLiteral("x")
+                                                             : QStringLiteral(" "));
+    cursor.endEditBlock();
+    return true;
+}
+
+QVariant Backend::uiState(const QString &key, const QVariant &fallback) const {
+    const QVariant value = QSettings().value(QStringLiteral("ui/") + key, fallback);
+    // INI settings hand back "true" and "false" as text, which QML would read
+    // as true either way.
+    if (fallback.typeId() == QMetaType::Bool)
+        return value.toBool();
+    return value;
+}
+
+void Backend::setUiState(const QString &key, const QVariant &value) {
+    // A screenshot run must leave the writer's window as they had it.
+    if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+        return;
+    QSettings().setValue(QStringLiteral("ui/") + key, value);
+}
+
+void Backend::setWikiResolver(std::function<bool(const QString &)> resolver) {
+    m_wikiResolver = std::move(resolver);
+    if (m_highlighter)
+        m_highlighter->setWikiResolver(m_wikiResolver);
 }
 
 QString Backend::linkUrlAt(int position) const {

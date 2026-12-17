@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <functional>
 #include <memory>
 
 class MarkdownHighlighter;
@@ -107,6 +108,15 @@ public:
     Q_INVOKABLE bool editorTextChanged();
     Q_INVOKABLE void setCaretPosition(int position);
     Q_INVOKABLE QString linkUrlAt(int position) const;
+    Q_INVOKABLE QString wikiLinkAt(int position) const;
+    // Ticks or clears the task box on position's line, as one undoable edit.
+    // With onBoxOnly, only a position on the "- [ ]" itself counts.
+    Q_INVOKABLE bool toggleTask(int position, bool onBoxOnly = false);
+    // Window state remembered across restarts (sidebar, inspector, typewriter),
+    // kept apart from the notes. The fallback's type decides the value's.
+    Q_INVOKABLE QVariant uiState(const QString &key, const QVariant &fallback) const;
+    Q_INVOKABLE void setUiState(const QString &key, const QVariant &value);
+    void setWikiResolver(std::function<bool(const QString &)> resolver);
     Q_INVOKABLE QVariantMap emphasisSpanAt(int position, const QString &marker) const;
     Q_INVOKABLE int cursorPositionStep(int position, int direction) const;
     Q_INVOKABLE void setSearchHighlight(const QString &query, int currentMatchStart);
@@ -206,6 +216,7 @@ private:
     QPointer<QTextDocument> m_document;
     QPointer<QWindow> m_parentWindow;
     QPointer<MarkdownHighlighter> m_highlighter;
+    std::function<bool(const QString &)> m_wikiResolver;
     int m_caretPosition = 0;
     QString m_lastDocumentText;
     QByteArray m_lastKnownFileContents;
