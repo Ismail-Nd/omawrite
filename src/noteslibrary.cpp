@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "templates.h"
 #include "searchquery.h"
 #include "atomicrename.h"
 #include "markdownhighlighter.h"
@@ -38,9 +39,6 @@ void background(QObject *owner, Work work, Done done) {
     watcher->setFuture(QtConcurrent::run([work = std::move(work), locker]() mutable { return work(); }));
 }
 
-bool isTemplate(const QString &relative) {
-    return relative.startsWith("Templates/", Qt::CaseInsensitive);
-}
 }
 
 NotesModel::NotesModel(const QList<QByteArray> &roles) {
@@ -82,7 +80,7 @@ void NotesLibrary::Views::build(const NoteIndex &index, const Filters &filters) 
         if ((filters.folder == "*" || filters.folder == note.folder) &&
             (filters.tag.isEmpty() || note.hasTag(filters.tag)))
             notes.append(row);
-        if (isTemplate(note.relativePath))
+        if (Templates::contains(filters.templateFolder, note.relativePath))
             templates.append(row);
         if (index.linksTo(note, filters.current))
             backlinks.append(row);
@@ -143,6 +141,10 @@ NotesLibrary::NotesLibrary(Workspace *workspace) : QObject(workspace), m_workspa
         schedule(75);
     });
     connect(workspace, &Workspace::fileMoved, this, &NotesLibrary::rememberMove);
+    connect(workspace, &Workspace::templateSettingsChanged, this, [this] {
+        m_filters.templateFolder = m_workspace->templateFolder();
+        schedule();
+    });
     connect(workspace, &Workspace::folderChanged, this, &NotesLibrary::switchRoot);
     connect(workspace, &Workspace::activeChanged, this, &NotesLibrary::followTab);
     connect(workspace, &QAbstractItemModel::rowsInserted, this, &NotesLibrary::shareWikiResolver);
@@ -182,6 +184,7 @@ void NotesLibrary::switchRoot() {
     m_settingsKey = "notes/" + QString::fromLatin1(
         QCryptographicHash::hash(rootPath().toUtf8(), QCryptographicHash::Sha256).toHex()) + "/";
     QSettings settings;
+    m_filters.templateFolder = m_workspace->templateFolder();
     m_filters.pins = settings.value(m_settingsKey + "pins").toStringList();
     m_filters.recent = settings.value(m_settingsKey + "recent").toStringList();
     setCurrentTag({});
@@ -486,11 +489,13 @@ bool saveBytes(const QString &path, const QByteArray &bytes) {
 struct ActionResult {
     QString path;
     QString error;
+    int cursor = -1;
 };
 
 ActionResult makeNote(const QString &root, const QString &folder, const QString &title,
-                      QString source, bool daily) {
-    const QString date = QDate::currentDate().toString(Qt::ISODate);
+                      QString source, const QString &templates, QDate date) {
+    const bool daily = date.isValid();
+    int cursor = -1;
     const QString directory = validName(title) ? ensureFolder(root, folder) : QString();
     if (directory.isEmpty())
         return {{}, QObject::tr("Choose a notes folder and a valid name.")};
@@ -498,25 +503,25 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
         const QString path = QDir(directory).filePath(title + ".md");
         if (validNote(root, path))
             return {path, {}};
-        for (const QString &dir : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
-            if (dir.compare("Templates", Qt::CaseInsensitive) != 0)
-                continue;
-            const QDir templates(QDir(root).filePath(dir));
-            for (const auto &name : templates.entryList(QDir::Files))
-                if (name.compare("Daily.md", Qt::CaseInsensitive) == 0)
-                    source = templates.filePath(name);
-        }
+        source = Templates::dailySource(root, templates, source);
     }
     QString text = "# " + title + "\n\n";
     if (!source.isEmpty()) {
         QFile file(source);
-        if (!validNote(root, source) || !isTemplate(QDir(root).relativeFilePath(source)) ||
+        if (!validNote(root, source) || !Templates::contains(templates, QDir(root).relativeFilePath(source)) ||
             !file.open(QIODevice::ReadOnly))
             return {{}, QObject::tr("Could not read the note template.")};
         text = QString::fromUtf8(file.readAll());
         if (file.error() != QFileDevice::NoError)
             return {{}, file.errorString()};
-        text.replace("{{date}}", date).replace("{{title}}", title);
+        auto when = QDateTime::currentDateTime();
+        if (daily)
+            when.setDate(date);
+        const auto result = Templates::expand(text, title, when);
+        text = result.text;
+        cursor = result.cursor;
+        if (cursor >= 0)
+            cursor -= text.left(cursor).count("\r\n");
     }
 
     // QSaveFile replaces an existing destination. Stage in a private directory
@@ -529,7 +534,7 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
         const QString name = title + (i == 1 ? QString() : QString(" %1").arg(i)) + ".md";
         const QString target = QDir(directory).filePath(name);
         if (renameWithoutReplacing(staged, target))
-            return {target, {}};
+            return {target, {}, cursor};
         if (daily && validNote(root, target))
             return {target, {}};
         if (daily || (!QFileInfo::exists(target) && !QFileInfo(target).isSymLink()))
@@ -539,18 +544,21 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
 }
 
 void NotesLibrary::create(const QString &action, const QString &folder, const QString &title,
-                          const QString &source) {
+                          const QString &source, QDate date) {
+    const QString templates = m_filters.templateFolder;
     const QString root = rootPath();
     if (root.isEmpty())
         return fail(tr("Choose a notes folder first."));
     background(this, [=] {
-        return makeNote(root, folder, noteTitle(title), source, action == "openDailyNote");
+        return makeNote(root, folder, date.isValid() ? title : noteTitle(title), source, templates, date);
     }, [this, root, action](const ActionResult &result) {
         if (!result.error.isEmpty())
             return fail(result.error);
         if (rootPath() == root) {
             m_dirs.insert(QFileInfo(result.path).absolutePath());
             m_workspace->openFile(QUrl::fromLocalFile(result.path));
+            if (result.cursor >= 0)
+                emit templateCursor(QUrl::fromLocalFile(result.path), result.cursor);
             schedule();
         }
         emit completed(action, result.path);
@@ -565,10 +573,6 @@ void NotesLibrary::createFromTemplate(const QString &source, const QString &fold
     if (source.isEmpty())
         return fail(tr("Choose a note template."));
     create("createFromTemplate", folder, title, source);
-}
-
-void NotesLibrary::openDailyNote() {
-    create("openDailyNote", "Daily", QDate::currentDate().toString(Qt::ISODate));
 }
 
 void NotesLibrary::createFolder(const QString &folder, const QString &name) {

@@ -95,6 +95,13 @@ public:
     Q_INVOKABLE void moveNote(const QString &path, const QString &folder);
     Q_INVOKABLE void trashNote(const QString &path);
     Q_INVOKABLE void openDailyNote();
+    Q_INVOKABLE void openDailyDate(QDate date);
+    Q_INVOKABLE void stepDaily(int offset, bool fromToday = false);
+    Q_INVOKABLE QVariantList dailyDays(int year, int month) const;
+    QString dailyPath(QDate date) const;
+    Q_INVOKABLE void createUniqueNote();
+    Q_INVOKABLE void openRandomNote();
+    Q_INVOKABLE QVariantMap expandedTemplate(const QString &path, const QString &title) const;
     Q_INVOKABLE void createFromTemplate(const QString &templatePath, const QString &folder, const QString &title);
     Q_INVOKABLE void exportHtml(const QString &path);
     Q_INVOKABLE void exportPdf(const QString &path);
@@ -119,6 +126,7 @@ public:
 
 signals:
     void indexChanged();
+    void templateCursor(const QUrl &url, int position);
     void rootPathChanged();
     void indexingChanged();
     void noteCountChanged();
@@ -139,6 +147,7 @@ private:
     struct Filters {
         QString current, folder = "*", tag, sort = "modified", search, quick;
         QStringList pins, recent;
+        QString templateFolder;
     };
     struct Views {
         NotesModel::Rows folders, tags, notes, search, quick, backlinks, pins, recent, templates;
@@ -158,7 +167,7 @@ private:
     void rememberFolderMove(const QString &from, const QString &to);
     bool openInside(const QString &folder) const;
     void rememberVault();
-    void create(const QString &action, const QString &folder, const QString &title, const QString &source = {});
+    void create(const QString &action, const QString &folder, const QString &title, const QString &source = {}, QDate date = {});
     void exportDocument(const QString &path, bool pdf);
     Workspace *m_workspace;
     QMetaObject::Connection m_urlConnection;
