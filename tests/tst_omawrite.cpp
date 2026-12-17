@@ -27,6 +27,7 @@
 
 #include "backend.h"
 #include "blockdecorations.h"
+#include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "workspace.h"
 #include "noteslibrary.h"
@@ -217,6 +218,7 @@ class OmawriteTest : public QObject {
 private slots:
     void initTestCase() {
         qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
+        qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
         QCoreApplication::setApplicationVersion(QStringLiteral("1.2.3-test"));
         QStandardPaths::setTestModeEnabled(true);

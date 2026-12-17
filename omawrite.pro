@@ -41,3 +41,8 @@ HEADERS += src/blockdecorations.h
 SOURCES += src/blockdecorations.cpp
 HEADERS += src/frontmatterwriter.h
 SOURCES += src/frontmatterwriter.cpp
+
+CONFIG += link_pkgconfig
+PKGCONFIG += md4c-html
+HEADERS += src/markdownrenderer.h
+SOURCES += src/markdownrenderer.cpp
