@@ -278,7 +278,7 @@ void Backend::attachDocument(QObject *textDocument) {
         delete m_highlighter.data();
 
     m_document = quickDocument->textDocument();
-    m_lastDocumentText = m_document->toPlainText();
+    m_lastDocumentText = currentDocumentText();
     m_highlighter = new MarkdownHighlighter(m_document);
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
                             m_themeCodeBackground);
@@ -1305,8 +1305,15 @@ QUrl Backend::suggestedSaveUrl() const {
         directory.filePath(suggestedFileName(currentDocumentText())));
 }
 
+// toPlainText() turns non-breaking spaces into spaces and line separators
+// into newlines, so a save from it would rewrite characters nobody touched.
+// The raw text keeps them; only the paragraph separators become newlines.
 QString Backend::currentDocumentText() const {
-    return m_document ? m_document->toPlainText() : QString();
+    if (!m_document)
+        return {};
+    QString text = m_document->toRawText();
+    text.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+    return text;
 }
 
 int Backend::countWords(const QString &text) {
