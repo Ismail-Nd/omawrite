@@ -94,6 +94,8 @@ Item {
         { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], owner: "pane" },
 
         // NOTE
+        { id: "add-property", group: "note", icon: "tag", title: qsTr("Add property"), keys: ["Ctrl+;"], owner: "registry",
+          enabled: hasPane && host.viewMode === "live", run: function() { registry.host.activePane.editProperty(null, ""); } },
         { id: "save", group: "note", icon: "save", title: qsTr("Save"), keys: ["Ctrl+S"], owner: "pane" },
         { id: "save-as", group: "note", icon: "save", title: qsTr("Save as…"), keys: ["Ctrl+Shift+S"], owner: "pane" },
         { id: "open", group: "note", icon: "folder-open", title: qsTr("Open file…"), keys: ["Ctrl+Alt+O"], owner: "registry" },

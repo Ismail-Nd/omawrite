@@ -23,6 +23,8 @@
         <file alias="DialogButton.qml">DialogButton.qml</file>
         <file alias="OutlineIcon.qml">OutlineIcon.qml</file>
         <file alias="OutlineIconButton.qml">OutlineIconButton.qml</file>
+        <file>PropertyChips.qml</file>
+        <file>PropertyEditor.qml</file>
         <file>ReadView.qml</file>
         <file>HoverPreview.qml</file>
         <file>Lightbox.qml</file>

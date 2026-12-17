@@ -20,8 +20,22 @@ Item {
     readonly property int cursorLine: decorations.location.y
     readonly property int cursorColumn: decorations.location.x
     readonly property int selectedWordCount: editor.selectionStart === editor.selectionEnd ? 0 : decorations.words(editor.selectedText)
+    readonly property var propertyRows: propertyEditor.rows
+    readonly property int bodyStart: viewMode === "live" ? yaml.header.length : 0
+    onBodyStartChanged: Qt.callLater(editor.skipHeader)
+    function editProperty(anchor, key) { propertyEditor.showFor(anchor || chips, key); }
+    function applyProperty(change) {
+        if (editor.readOnly) return;
+        const caret = editor.cursorPosition;
+        EditorMutations.replaceRange(editor, change.start, change.end, change.replacement);
+        if (caret >= change.end)
+            editor.cursorPosition = caret + change.replacement.length - (change.end - change.start);
+    }
+    PropertyEditor { id: propertyEditor; ui: win.ui; pane: win; writer: yaml }
     property bool saveFailed: false
     onViewModeChanged: {
+        if (propertyEditor.visible) propertyEditor.close();
+        if (searchOpen) updateSearch(false);
         if (viewMode === "read") {
             closePopover();
             replaceOpen = false;
@@ -134,7 +148,7 @@ Item {
     function updateSearch(selectMatch) {
         searchDelay.stop();
         var previous = searchMatchIndex >= 0 ? searchMatches[searchMatchIndex] : 0;
-        searchMatches = backend.searchMatches(searchField.text);
+        searchMatches = backend.searchMatches(searchField.text).filter(pos => pos >= win.bodyStart);
         searchMatchIndex = selectMatch ? (searchMatches.length > 0 ? 0 : -1)
                                        : matchAtOrAfter(previous);
         showSearchMatch(selectMatch);
@@ -1030,6 +1044,8 @@ Item {
             // coordinates. Keep backgrounds behind the text and controls above.
             BlockDecorations {
                 id: decorations
+                property FrontmatterWriter frontmatter: FrontmatterWriter { id: yaml }
+                readonly property real foldedHeight: win.bodyStart ? frontmatter.bodyTop : 0
                 objectName: "blockDecorations"
                 caret: editor.cursorPosition
                 mode: win.viewMode
@@ -1248,6 +1264,27 @@ Item {
                 }
             }
 
+            // Move the actual text and every decoration together. Mask the
+            // folded blocks above the first body block, including mouse hits.
+            Rectangle {
+                z: 2
+                width: editorFlick.width
+                height: chips.y + chips.height + win.ui.gap12
+                visible: win.bodyStart > 0
+                color: win.pageColor
+                MouseArea { anchors.fill: parent }
+            }
+            PropertyChips {
+                id: chips
+                ui: win.ui
+                pane: win
+                visible: win.viewMode === "live"
+                z: 3
+                x: editor.x
+                y: win.scaledSize(48)
+                width: editor.width
+            }
+
             SelectionToolbar {
                 id: selectionBar
                 ui: win.ui
@@ -1260,7 +1297,7 @@ Item {
                 id: editor
                 objectName: "sourceEditor"
                 x: Math.round((editorFlick.width - width) / 2)
-                y: win.scaledSize(48)
+                y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
                 readOnly: win.viewMode === "read"
                 width: win.editorWidth
                 height: Math.max(editorFlick.height - y - 96, implicitHeight + 20)
@@ -1287,7 +1324,15 @@ Item {
                     color: editor.readOnly ? "transparent" : win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
+                function skipHeader() {
+                    if (!win.bodyStart || selectionStart >= win.bodyStart || win.bodyStart > length) return;
+                    if (selectionEnd <= win.bodyStart) cursorPosition = win.bodyStart;
+                    else if (cursorPosition === selectionStart) select(selectionEnd, win.bodyStart);
+                    else select(win.bodyStart, selectionEnd);
+                }
+                onSelectionStartChanged: skipHeader()
                 onCursorPositionChanged: {
+                    if (cursorPosition < win.bodyStart) skipHeader();
                     backend.setCaretPosition(cursorPosition);
                     if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
                 }
@@ -1517,7 +1562,7 @@ Item {
                 }
 
                 function deleteParagraphBreakBehindCursor() {
-                    if (selectionStart !== selectionEnd || cursorPosition < 2)
+                    if (selectionStart !== selectionEnd || cursorPosition < win.bodyStart + 2)
                         return false;
 
                     // getText reads just the two characters, where text would
@@ -1580,6 +1625,11 @@ Item {
                         return;
                     }
                     if (readOnly) return;
+                    if (win.bodyStart && event.key === Qt.Key_Backspace && cursorPosition <= win.bodyStart
+                            && selectionStart === selectionEnd) {
+                        event.accepted = true;
+                        return;
+                    }
                     // TextEdit would undo on its own, one Qt step at a time.
                     if (event.matches(StandardKey.Undo)) {
                         win.undoEdit();
@@ -1795,6 +1845,7 @@ Item {
                 Component.onCompleted: {
                     backend.attachDocument(textDocument);
                     decorations.attach(textDocument);
+                    yaml.attach(textDocument);
                     if (win.visible) forceActiveFocus();
                     workspace.documentReady(win.tabIndex);
                 }
@@ -1948,7 +1999,7 @@ Item {
                                                      replacement);
                         // Carry on past what was just written, so a replacement
                         // the query also matches is not found again.
-                        win.searchMatches = backend.searchMatches(searchField.text);
+                        win.searchMatches = backend.searchMatches(searchField.text).filter(pos => pos >= win.bodyStart);
                         win.searchMatchIndex = win.matchAtOrAfter(start + replacement.length);
                         win.showSearchMatch(true);
                     }
