@@ -1,0 +1,48 @@
+# Redesign wave 2: how the seven agents share this repo
+
+Wave 1 is merged (see `docs/WAVE1.md` for its interfaces: tokens in `src/UiTokens.qml`, `window.viewMode`,
+`window.showToast`, `src/StatusBar.qml`, the sidebar's `searchViewSource`/`bookmarksViewSource` mount points,
+`BlockDecorations` overlays in `src/DocumentPane.qml`, the `vault` object in `docs/BACKEND_API.md` "Wave 1 index",
+and `src/CommandRegistry.qml`, which now binds every window key). The spec is `docs/research/redesign-spec.md`;
+read §5, §7 and your package in §10 "Wave 2". Seven agents build wave 2 at the same time in this checkout, on
+branch `redesign-monodrive`.
+
+| WP | Owner files (only you edit these) |
+|---|---|
+| W2-A Right panel | `src/InspectorPanel.qml` (rename to `src/RightPanel.qml` is yours), new `src/LinkCard.qml` |
+| W2-B Properties | new `src/PropertyChips.qml`, new `src/PropertyEditor.qml`, new `src/frontmatterwriter.cpp/.h` |
+| W2-C Read mode + hover preview | new `src/markdownrenderer.cpp/.h`, new `src/ReadView.qml`, new `src/HoverPreview.qml`, new `src/Lightbox.qml` |
+| W2-D Search pane | new `src/SearchView.qml` (mounted through the sidebar's `searchViewSource`) |
+| W2-E Daily, templates, bookmarks, calendar | new `src/templates.cpp/.h`, new `src/BookmarksView.qml`, new `src/CalendarPopover.qml`, `src/workspace.cpp/.h` |
+| W2-F Settings sheet | new `src/SettingsSheet.qml`, `src/NoteDialog.qml`, `src/FontPicker.qml` |
+| W2-G Focus & goals | new `src/FocusOverlay.qml`, new `src/StatsPopover.qml` |
+
+Shared in wave 2 (tiny edits, re-read right before, commit at once, stage only your hunks with `git add -p`):
+`src/Main.qml` (mount your component, one Loader/instance and a few bindings), `src/DocumentPane.qml` (add an
+overlay layer or a hook; never restructure), `src/CommandRegistry.qml` (add your commands), `src/NotesSidebar.qml`
+(set your mount point), `src/noteslibrary.cpp/.h` and `src/noteindex.cpp/.h`/`src/vaultindex.cpp/.h` (add API you need;
+don't change existing behaviour), plus everything listed as shared in the rules below.
+
+## Rules
+
+- Edit only your files. If you need something in a file you don't own, write it under **Requests** below, naming
+  the owner WP; owners check this section every time they commit and answer there.
+- Shared files everyone may touch, with tiny edits made right after re-reading the file and committed at once:
+  `src/resources.qrc` (add your new files), `omawrite.pro` and `tests/tests.pro` (add your new sources),
+  `src/main.cpp` (register a new C++ type or context property: one or two lines), `tests/tst_omawrite.cpp`
+  (add your own test functions; don't edit others'), `src/i18n/en.json` and `src/i18n/da.json`.
+- Translations: never hand-edit `en.json`. Run `python3 scripts/i18n-extract.py` right before committing, then add
+  Danish for your new strings to `da.json` with a small script that loads the JSON, adds keys and writes it back
+  (so concurrent additions merge). Commit both JSON files with your change.
+- Never `git add -A`, `git stash`, `git reset`, `git checkout -- …`, rebase or reformat files. Stage your paths only.
+- Build in your own directories: `build-w2a/`, `build-w2a-tests/` (etc.), mirroring `bin/build` and `bin/test`.
+  If the build breaks in a file you don't own, wait a minute and rebuild: another agent is mid-edit.
+- Look at your work with `omarchy agent look app` over a made-up library (`OMAWRITE_NOTES_FOLDER=` a folder under
+  `/tmp/claude-1000/w2-<you>/`), in dark and `--theme catppuccin-latte`. `OMARCHY_LOOK_TYPE` types text first.
+  Run look with a throwaway `HOME` if typing could touch real settings. Never run the app directly; never touch the
+  user's real notes (`~/Downloads/Documents`) or config.
+- Commit small and often, short imperative messages. Keep the build warning-free and every test green.
+
+## Requests
+
+(Append here: `- [to W2-x from W2-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
