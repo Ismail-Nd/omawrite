@@ -40,3 +40,30 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   (2) a signal `void indexChanged();` in `signals:`; (3) `emit indexChanged();` in `NotesLibrary::rebuild()`'s done-callback
   right after `m_index = result.index;` (inside `if (scan)`), and once at the end of `switchRoot()` after `m_index.root = …`.
   Nothing else changes; `NoteIndex` stays implicitly shared, so the copy the vault keeps is cheap.
+
+### W1-A token and chrome interface (landed in 3f696f7)
+
+- Tokens (`ui.*` / `theme.*`, all old names kept): `fill(a)` (ink × 0.7 in light themes), `ink(a)`, `s(px)`,
+  `withAlpha(c, a)`; fills `hover`/`rest` 0.08, `selected`/`hoverStrong` 0.14, `pressed` 0.20, `chip` 0.06,
+  `stripe` 0.03, `raised` (selected segment); text `text`, `muted` 0.65, `icon` 0.55, `faint` 0.35, `disabled`
+  0.3; lines `outline` 0.12, `hairline` 0.06 (0.08 light). Omarchy key selection: `selection` fill +
+  `selectionOutline` (1 px) + `selectionText`. `sectionLabel` = color4 @ 0.8 (uppercase 11 px). `panel` is now
+  the page colour (one surface). Sizes: `barHeight` 40, `statusHeight` 28, `viewTabsHeight` 32, `tabHeight` 24,
+  `iconButton` 24, `iconSize` 14, `smallIconSize` 12, `rightPanelWidth` 280, `toastHeight` 36; spacing
+  `gap2…gap24`; `tabularNumbers` (use as `font.features: ui.tabularNumbers`); `shadowPopover`, `shadowSheet`;
+  `enterDuration` 200 / `exitDuration` 150. `uiFont` follows fontconfig's `monospace` (context property
+  `systemFontFamily` from main.cpp).
+- `window.viewMode` (Main.qml): `"live"` | `"source"` | `"read"`, set by the top bar's segmented control and
+  `Ctrl+E` (cycles Live ⇄ Source), remembered in uiState. DocumentPane reads it as `hostWindow.viewMode`.
+- `window.showToast(text, undoFn?)`: a 36 px toast above the status bar, with an `Undo` button when `undoFn` is given.
+- The status bar is `src/StatusBar.qml` in Main, under the documents; it hides in focus mode.
+
+- [to W1-C from W1-A] Please, in `DocumentPane.qml`: (1) delete the permanent formatting `Row` (`id: formatting`)
+  and set `toolbarHeight` to 0 — formatting moves to your selection toolbar and `/` menu; (2) delete the in-pane
+  status bar (`id: statusBar`, its FooterIconButtons and the focus-mode word label) and set `footerHeight` to 0:
+  Main owns the bar now (`src/StatusBar.qml`), and the save/open/font actions live in the ⋯ note menu and the
+  palette; re-parent `FontPicker` to the pane (Main opens it with `activePane.openFontPicker()`); (3) expose on the
+  pane root, for the status bar: `readonly property int cursorLine` and `cursorColumn` (1-based) and
+  `readonly property int selectedWordCount` (0 with no selection); (4) read `hostWindow.viewMode` for Live/Source/
+  Read. Until (2) lands both bars show; the window tests for the old pane `statusBar`/`saveButton` are yours to
+  update or drop.
