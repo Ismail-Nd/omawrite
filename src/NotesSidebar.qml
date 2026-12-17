@@ -38,9 +38,11 @@ Rectangle {
     // From Settings › Files & links.
     property bool updateLinksOnRename: true
     property bool confirmTrash: true
-    function openCalendar(configure = false) { if (configure) calendar.configure(); else calendar.show(dailyButton); }
+    signal dailySettingsRequested()
+    function openCalendar() { calendar.show(dailyButton); }
     CalendarPopover {
         id: calendar
+        onSettingsRequested: sidebar.dailySettingsRequested()
         ui: sidebar.ui
         library: sidebar.library
         workspace: sidebar.workspace
@@ -126,10 +128,14 @@ Rectangle {
         else scroller.forceActiveFocus();
     }
     function restoreSearch(mark) {
+        // SearchView restores its field and toggles from the index on load.
+        if (typeof vault !== "undefined") {
+            vault.searchCaseSensitive = !!mark.matchCase;
+            vault.searchRegex = !!mark.regex;
+            vault.searchQuery = mark.query;
+        }
         activate("search");
-        if (viewMount.item && viewMount.item.restoreSearch)
-            viewMount.item.restoreSearch(mark.query, !!mark.matchCase, !!mark.regex);
-        else searchField.text = mark.query;
+        if (!viewMount.item) searchField.text = mark.query;
     }
     function revealFolder(relativePath) {
         if (library) library.currentTag = "";

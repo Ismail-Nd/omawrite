@@ -214,7 +214,7 @@ ApplicationWindow {
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
         case "new-tab": workspace.newTab(); break;
-        case "daily-settings": sidebar.openCalendar(true); break;
+        case "daily-settings": settingsSheet.show("daily"); break;
         case "calendar": sidebar.openCalendar(); break;
         case "daily": if (library) library.openDailyNote(); break;
         case "open": current.openDialog(); break;
@@ -650,6 +650,7 @@ ApplicationWindow {
             width: window.sidebarFloats ? Math.min(window.sidebarSize, window.width - theme.s(64))
                                         : Math.min(window.sidebarSize, window.width * 0.36)
             onSettingsRequested: window.runCommand("settings")
+            onDailySettingsRequested: window.runCommand("daily-settings")
             updateLinksOnRename: settingsStore.updateLinksOnRename
             confirmTrash: settingsStore.confirmTrash
             onOpenUrl: function(url) { window.sidebarOverlayOpen = false; window.workspace.openFile(url); }
