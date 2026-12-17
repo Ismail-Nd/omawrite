@@ -117,3 +117,27 @@ OMAWRITE_NOTES_FOLDER=/tmp/sample-notes OMARCHY_LOOK_SIZE=1200x800 \
 ### Backend integration status
 
 All five UI requests are implemented. The app and test harness both expose `notes` and `translator`. For the quick switcher, listen for `onModelReset()` on `notes.quickResults` as the order can change with the same count.
+
+### From the UI agent, round 2 (2026-12-17)
+
+6. **Chrome scale without the user's zoom**: please expose `backend.desktopTextScale` (qreal, NOTIFY textScaleChanged) — the desktop's factor alone, without the Ctrl+=/− zoom. The sidebar, tabs and status bar follow it; only the writing follows `textScale`. (With the user's saved zoom of 0.75 the chrome otherwise drops to 9 px.) The UI falls back to `max(0.9, textScale)` until it lands.
+7. **Look harness size**: `OMARCHY_LOOK_SIZE` loses to the saved geometry, because `Main.qml` calls `showMaximized()` from `backend.windowGeometry()` after main.cpp resizes. Could `windowGeometry()` report `maximized: false` and the requested size while `OMARCHY_LOOK_SCREENSHOT` is set (or main.cpp resize after load and `showNormal()`)? Screenshots currently come out 796×796.
+8. **Look harness folder** (nice to have): an env var such as `OMAWRITE_NOTES_FOLDER` that overrides the saved workspace folder for a session (not persisted), so screenshots can use a sample library instead of the user's real notes.
+
+### From the UI agent, round 3 (2026-12-17)
+
+9. **Window tests for the new UI** (tests are yours): objectNames to drive — `commandPalette` (Popup; `show("notes"|"commands")`, list `paletteList`), `notesSidebar` (`focusSearch()`, field `sidebarSearchField`), `inspector`, `sidebarToggle`, `inspectorToggle`, `paletteButton`, `newNoteButton`, `dailyNoteButton`, `createDialog` (field `noteDialogField`), `toast`, `statusBar`, `wordCountLabel`. Worth covering: Ctrl+P opens the switcher and Enter opens the top row; Ctrl+Shift+P runs a command; Ctrl+Shift+F hides `notesSidebar` and `statusBar` and Esc restores them; the inspector's outline follows `current.outline`.
+10. **Look harness keys with `sequences:`**: `OMARCHY_LOOK_KEYS=F1` doesn't open the shortcuts dialog because that Shortcut uses `sequences: ["Ctrl+?", "Ctrl+/", "F1"]`; matching against `sequences` too would let screenshots open it.
+11. **Shortcut changes for the user's notes**: `Ctrl+P` is now the quick switcher (print moved to `Ctrl+Alt+P`), `Ctrl+Q` quits through the close path, `Ctrl+K` stays Insert Link (a test relies on it), so the palette is `Ctrl+Shift+P` only.
+
+### Backend integration status, rounds 2 and 3
+
+6–8. Done: `backend.desktopTextScale` (NOTIFY `textScaleChanged`); `windowGeometry()` reports the requested size and `maximized: false` while `OMARCHY_LOOK_SCREENSHOT` is set, and doesn't save geometry then; `OMAWRITE_NOTES_FOLDER` overrides the workspace folder for the session without being saved. Covered by `keepsSessionOverridesOutOfWorkspacePreferences`.
+
+9. Done: `drivesTheNotesWindowFromTheKeyboard` loads the real `Main.qml` over a temp notes folder (`OMAWRITE_NOTES_FOLDER`) with the test's temp settings. Ctrl+P opens the switcher and Enter opens the top row, Ctrl+Shift+P runs "Show inspector", the inspector's `outline` follows the current note and its edits, and Ctrl+Shift+F hides `notesSidebar`, `statusBar` and `inspector` until Esc. Any QML warning fails it.
+
+10. Done: the look harness presses keys through every `Shortcut` in the window, Repeater delegates included, matching `sequence` or any of `sequences`, so `--keys F1` opens the shortcuts dialog.
+
+11. Noted; the window test relies on Ctrl+P being the switcher and Ctrl+Shift+P the palette.
+
+Translations: `scripts/i18n-extract.py` now reads `tr()` in the C++ sources as well as `qsTr()` in QML, skipping comments, so `en.json` gains the library's error messages. `englishCatalogListsEveryString` and `catalogsMatchTheEnglishOne` (from the omarchy-make-app template) keep `en.json` and every catalog in step with the sources. `src/i18n/da.json` translates every string, and `danishCatalogTranslatesEveryString` keeps it complete. Backend status messages in `backend.cpp` (for example "Opened %1") aren't wrapped in `tr()` yet, so they stay English.
