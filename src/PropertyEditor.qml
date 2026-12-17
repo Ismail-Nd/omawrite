@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Templates as T
 
 Popup {
@@ -23,13 +24,18 @@ Popup {
             if (!stored.inferred) typesByKey.set(stored.key, stored.type);
         }
         return local.map(row => {
-            const type = typesByKey.get(row.key) || overrides[row.key.toLowerCase()] || row.type;
+            const type = typesByKey.get(row.key) || overrides.get(row.key.toLowerCase()) || row.type;
             return { key: row.key, value: row.value, text: row.text, type: type };
         });
     }
-    property var overrides: ({})
+    readonly property var overrides: new Map()
     Connections {
         target: propertyPopup.index ? propertyPopup.index.properties : null
+        function onModelReset() { ++propertyPopup.revision; }
+    }
+
+    Connections {
+        target: propertyPopup.index ? propertyPopup.index.propertyKeys : null
         function onModelReset() { ++propertyPopup.revision; }
     }
 
@@ -161,7 +167,7 @@ Popup {
             return;
         }
         if (!remove && (manualType || key !== originalKey)) {
-            overrides[key.toLowerCase()] = kind;
+            overrides.set(key.toLowerCase(), kind);
             ++revision;
         }
         pane.applyProperty(change);
@@ -169,6 +175,7 @@ Popup {
     }
 
     component Field: T.TextField {
+        id: input
         height: propertyPopup.ui.fieldHeight
         leftPadding: propertyPopup.ui.gap8
         rightPadding: propertyPopup.ui.gap8
@@ -180,6 +187,17 @@ Popup {
         font.family: propertyPopup.ui.uiFont
         font.pixelSize: propertyPopup.ui.body
         selectByMouse: true
+        Text {
+            anchors.fill: parent
+            leftPadding: input.leftPadding
+            rightPadding: input.rightPadding
+            text: input.placeholderText
+            visible: !input.length && !input.preeditText
+            color: input.placeholderTextColor
+            font: input.font
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
         background: Rectangle {
             radius: propertyPopup.ui.radiusSmall
             color: propertyPopup.ui.stripe
@@ -227,10 +245,21 @@ Popup {
         }
     }
 
-    background: Rectangle {
-        color: propertyPopup.ui.floating
-        border.color: propertyPopup.ui.outline
-        radius: propertyPopup.ui.radiusCard
+    background: Item {
+        RectangularShadow {
+            anchors.fill: parent
+            offset.y: propertyPopup.ui.shadowPopover.y
+            blur: propertyPopup.ui.shadowPopover.blur
+            spread: propertyPopup.ui.shadowPopover.spread
+            radius: propertyPopup.ui.radiusCard
+            color: Qt.rgba(0, 0, 0, propertyPopup.ui.shadowPopover.opacity)
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: propertyPopup.ui.floating
+            border.color: propertyPopup.ui.outline
+            radius: propertyPopup.ui.radiusCard
+        }
     }
 
     contentItem: Flickable {
@@ -348,13 +377,16 @@ Popup {
                     }
                 }
                 delegate: ItemDelegate {
+                    id: option
+                    padding: 0
+                    leftPadding: propertyPopup.ui.gap8
                     required property var modelData
                     required property int index
                     width: picker.width - 2 * propertyPopup.ui.gap6
                     height: propertyPopup.ui.rowHeight
                     highlighted: index === picker.highlightedIndex
                     background: Rectangle {
-                        color: parent.highlighted || parent.hovered ? propertyPopup.ui.selection : "transparent"
+                        color: option.highlighted || option.hovered ? propertyPopup.ui.selection : "transparent"
                         radius: propertyPopup.ui.radiusSmall
                     }
                     contentItem: Row {
@@ -364,11 +396,11 @@ Popup {
                             width: propertyPopup.ui.iconSize
                             height: width
                             color: propertyPopup.ui.icon
-                            name: parent.parent.modelData.icon
+                            name: option.modelData.icon
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: parent.parent.modelData.label
+                            text: option.modelData.label
                             font.family: propertyPopup.ui.uiFont
                             font.pixelSize: propertyPopup.ui.small
                             color: propertyPopup.ui.text
@@ -430,77 +462,84 @@ Popup {
                 Keys.onReturnPressed: propertyPopup.commit(false)
                 Keys.onEnterPressed: propertyPopup.commit(false)
             }
-            Column {
-                visible: propertyPopup.dating
+            Loader {
+                active: propertyPopup.dating && propertyPopup.visible
+                visible: active
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 7 * propertyPopup.ui.rowHeight
-                spacing: propertyPopup.ui.gap4
-                Row {
-                    Action {
-                        width: propertyPopup.ui.tabHeight
-                        glyph: "chevron-left"
-                        text: qsTr("Previous month")
-                        onClicked: propertyPopup.month = new Date(grid.year, grid.month - 1, 1)
-                    }
-                    Text {
-                        width: grid.width - 2 * propertyPopup.ui.tabHeight
-                        height: propertyPopup.ui.tabHeight
-                        text: Qt.formatDate(propertyPopup.month, "MMMM yyyy")
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        color: propertyPopup.ui.text
-                        font.family: propertyPopup.ui.uiFont
-                        font.pixelSize: propertyPopup.ui.small
-                    }
-                    Action {
-                        width: propertyPopup.ui.tabHeight
-                        glyph: "chevron-right"
-                        text: qsTr("Next month")
-                        onClicked: propertyPopup.month = new Date(grid.year, grid.month + 1, 1)
-                    }
-                }
-                DayOfWeekRow {
-                    width: parent.width
-                    height: propertyPopup.ui.tabHeight
-                    spacing: 0
-                    delegate: Text {
-                        required property var model
-                        text: model.narrowName
-                        color: propertyPopup.ui.muted
-                        font.family: propertyPopup.ui.uiFont
-                        font.pixelSize: propertyPopup.ui.caption
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
-                MonthGrid {
-                    id: grid
-                    width: parent.width
-                    height: 6 * propertyPopup.ui.rowHeight
-                    month: propertyPopup.month.getMonth()
-                    year: propertyPopup.month.getFullYear()
-                    spacing: 0
-                    padding: 0
-                    delegate: Rectangle {
-                        required property var model
-                        readonly property bool selected: Qt.formatDate(model.date, "yyyy-MM-dd") === field.text.slice(0, 10)
-                        color: selected ? propertyPopup.ui.selection : hover.hovered ? propertyPopup.ui.hover : "transparent"
-                        border.color: selected ? propertyPopup.ui.selectionOutline : "transparent"
-                        radius: propertyPopup.ui.radiusSmall
-                        HoverHandler { id: hover }
+                sourceComponent: calendar
+            }
+            Component {
+                id: calendar
+                Column {
+                    spacing: propertyPopup.ui.gap4
+                    Row {
+                        Action {
+                            width: propertyPopup.ui.tabHeight
+                            glyph: "chevron-left"
+                            text: qsTr("Previous month")
+                            onClicked: propertyPopup.month = new Date(grid.year, grid.month - 1, 1)
+                        }
                         Text {
-                            anchors.centerIn: parent
-                            text: parent.model.day
+                            width: grid.width - 2 * propertyPopup.ui.tabHeight
+                            height: propertyPopup.ui.tabHeight
+                            text: Qt.formatDate(propertyPopup.month, "MMMM yyyy")
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: propertyPopup.ui.text
                             font.family: propertyPopup.ui.uiFont
                             font.pixelSize: propertyPopup.ui.small
-                            color: parent.model.month === grid.month ? propertyPopup.ui.text : propertyPopup.ui.muted
+                        }
+                        Action {
+                            width: propertyPopup.ui.tabHeight
+                            glyph: "chevron-right"
+                            text: qsTr("Next month")
+                            onClicked: propertyPopup.month = new Date(grid.year, grid.month + 1, 1)
                         }
                     }
-                    onClicked: date => {
-                        field.text = Qt.formatDate(date, "yyyy-MM-dd") + (propertyPopup.kind === "datetime"
-                            ? (field.text.slice(10) || "T00:00") : "");
-                        propertyPopup.month = date;
-                        field.forceActiveFocus();
+                    DayOfWeekRow {
+                        width: parent.width
+                        height: propertyPopup.ui.tabHeight
+                        spacing: 0
+                        delegate: Text {
+                            required property var model
+                            text: model.narrowName
+                            color: propertyPopup.ui.muted
+                            font.family: propertyPopup.ui.uiFont
+                            font.pixelSize: propertyPopup.ui.caption
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    MonthGrid {
+                        id: grid
+                        width: parent.width
+                        height: 6 * propertyPopup.ui.rowHeight
+                        month: propertyPopup.month.getMonth()
+                        year: propertyPopup.month.getFullYear()
+                        spacing: 0
+                        padding: 0
+                        delegate: Rectangle {
+                            required property var model
+                            readonly property bool selected: Qt.formatDate(model.date, "yyyy-MM-dd") === field.text.slice(0, 10)
+                            color: selected ? propertyPopup.ui.selection : hover.hovered ? propertyPopup.ui.hover : "transparent"
+                            border.color: selected ? propertyPopup.ui.selectionOutline : "transparent"
+                            radius: propertyPopup.ui.radiusSmall
+                            HoverHandler { id: hover }
+                            Text {
+                                anchors.centerIn: parent
+                                text: parent.model.day
+                                font.family: propertyPopup.ui.uiFont
+                                font.pixelSize: propertyPopup.ui.small
+                                color: parent.model.month === grid.month ? propertyPopup.ui.text : propertyPopup.ui.muted
+                            }
+                        }
+                        onClicked: date => {
+                            field.text = Qt.formatDate(date, "yyyy-MM-dd") + (propertyPopup.kind === "datetime"
+                                ? (field.text.slice(10) || "T00:00") : "");
+                            propertyPopup.month = date;
+                            field.forceActiveFocus();
+                        }
                     }
                 }
             }

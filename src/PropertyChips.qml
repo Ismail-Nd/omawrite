@@ -96,7 +96,7 @@ Flow {
                         model: item.tags ? (typeof item.modelData.value === "string" ? [item.modelData.value] : item.modelData.value) : []
                         delegate: Rectangle {
                             required property string modelData
-                            anchors.verticalCenter: parent.verticalCenter
+                            y: Math.round((item.height - height) / 2)
                             height: item.height - chips.ui.gap4
                             width: tagLabel.implicitWidth + chips.ui.gap8
                             color: chips.ui.rest
