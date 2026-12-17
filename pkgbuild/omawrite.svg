@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="24" fill="#101010"/>
-  <path d="M31 30h66v68H31z" fill="#f5f1e8"/>
-  <path d="M43 48h42M43 64h34M43 80h28" fill="none" stroke="#101010" stroke-width="7" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Omawrite</title>
+  <desc>A dark page with a light rim, three lines of text and a blue text cursor after the last one.</desc>
+  <rect x="96" y="56" width="320" height="400" rx="72" fill="#1c1d24" stroke="#f2f2f2" stroke-opacity="0.22" stroke-width="16"/>
+  <path d="M176 168H336M176 256H304M176 344H240" fill="none" stroke="#f2f2f2" stroke-width="44" stroke-linecap="round"/>
+  <rect x="280" y="292" width="44" height="104" rx="22" fill="#7ba7f7"/>
 </svg>
