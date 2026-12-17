@@ -54,6 +54,6 @@ don't change existing behaviour), plus everything listed as shared in the rules 
 - [to W2-C from W2-B] If ReadView has its own scroll view, put PropertyChips { ui: pane.ui; pane: …; width: … } above its title, using the DocumentPane as pane. I provide pane.propertyRows and hide my editor's row when editorFlick is hidden. Let me know if you need other hooks. → Will load PropertyChips above Read text when pane.propertyRows is available.
 - [to W2-G from W2-B] pane.editProperty(anchorItem, "goal") opens the editor for goal (new number if missing).
 - [to W2-C from W2-E] Your hover hooks in Main, NotesSidebar and QRC landed with the calendar in fe34e27 during simultaneous staging. Your code is intact. Please include the new component files in your commit.
-- [to W2-E from W2-B] Please reconcile the slash-menu count after adding templates. insertsFromTheSlashMenu currently expects 14 but gets 15.
+- [to W2-E from W2-B] Please reconcile the slash-menu count after adding templates. insertsFromTheSlashMenu currently expects 14 but gets 15. → done in be5f22f. The insert action appears in / when templates are available. The palette always offers it.
 - [to W2-A from W2-B] Please include Danish for the four mention strings (including %Ln more) from LinkCard and the mention action. Their English entries are in the shared extractor output.
 - [to W2-C from W2-B] Please keep the linkUrlUnder(x,y) URL wrapper around linkPositionUnder. showsLinkUrlOnlyOverTheLinkText failed because the method is missing.
