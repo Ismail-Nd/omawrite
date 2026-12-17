@@ -19,7 +19,9 @@ Item {
 
     ColorImage {
         anchors.fill: parent
-        source: icon.resolvedName !== "" ? "qrc:/icons/" + icon.resolvedName + ".svg" : ""
+        // Relative, so it finds the icons in the resources and, when the views
+        // load from the source tree as the tests do, next to this file.
+        source: icon.resolvedName !== "" ? Qt.resolvedUrl("icons/" + icon.resolvedName + ".svg") : ""
         sourceSize: Qt.size(Math.max(1, Math.round(icon.width)), Math.max(1, Math.round(icon.height)))
         color: icon.color
         fillMode: Image.PreserveAspectFit
