@@ -84,11 +84,15 @@ string in the QML, run `scripts/i18n-extract.py` to bring `en.json` up to date
 
 ## Requirements
 
-- Qt 6: `qt6-base` and `qt6-declarative` (which includes Qt Quick Controls)
+- Qt 6: `qt6-base`, `qt6-declarative` (which includes Qt Quick Controls) and
+  `qt6-svg`, which draws the icons
 - `xdg-desktop-portal` and a portal backend
 
 The IBM Plex Mono font is bundled under the SIL Open Font License 1.1; see
 `fonts/OFL.txt`. The font is copyright IBM Corp.
+
+The interface icons are from Hugeicons' free Stroke Rounded set, under the MIT
+License; see `src/icons/LICENSE`. They are copyright Hugeicons.
 
 ## Build and install
 
