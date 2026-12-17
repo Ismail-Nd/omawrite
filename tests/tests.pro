@@ -46,3 +46,5 @@ CONFIG += link_pkgconfig
 PKGCONFIG += md4c-html
 HEADERS += ../src/markdownrenderer.h
 SOURCES += ../src/markdownrenderer.cpp
+HEADERS += ../src/snapshots.h
+SOURCES += ../src/snapshots.cpp

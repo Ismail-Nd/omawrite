@@ -1,6 +1,10 @@
 #include "workspace.h"
 #include "atomicrename.h"
 #include "backend.h"
+#include "snapshots.h"
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QTextDocument>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -63,6 +67,9 @@ void Workspace::append(Backend *document, const QUrl &url) {
     };
     connect(document, &Backend::fileUrlChanged, this, changed);
     connect(document, &Backend::modifiedChanged, this, changed);
+    connect(document, &Backend::saveSucceeded, this, [this, document] {
+        Snapshots(folderPath(), document->fileUrl().toLocalFile()).capture(document->currentDocumentText());
+    });
     setActiveIndex(row);
 }
 void Workspace::newTab(const QUrl &url) {
@@ -295,6 +302,7 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
         return false;
     }
     // Preserve the document and its undo stack while moving its file.
+    snapshotBeforeChange(oldPath);
     if (!renameWithoutReplacing(oldPath, newPath)) {
         error(tr("Could not move the note. Check that both folders are writable."));
         return false;
@@ -313,6 +321,7 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
                 b->writeRecovery();
         }
     }
+    Snapshots(folderPath(), oldPath).moveTo(Snapshots(folderPath(), newPath));
     emit fileMoved(oldPath, newPath);
     QString ancestor = folder;
     while (ancestor != root && ancestor != "/") {
@@ -573,4 +582,53 @@ void Workspace::updateBookmarkPaths(const QString &from, const QString &to, bool
     }
     if (changed)
         saveBookmarks(marks);
+}
+
+void Workspace::snapshotBeforeChange(const QString &path) {
+    Snapshots revisions(folderPath(), path);
+    const int row = tabForPath(path);
+    if (row >= 0 && documentAt(row)->m_document && m_tabs.at(row).pending.isEmpty()) {
+        revisions.capture(documentAt(row)->currentDocumentText(), true);
+    } else {
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+            revisions.capture(QString::fromUtf8(file.readAll()), true);
+    }
+}
+
+QVariantList Workspace::noteHistory() const {
+    if (!activeBackend())
+        return {};
+    return Snapshots(folderPath(), activeBackend()->fileUrl().toLocalFile()).history();
+}
+
+QVariantList Workspace::snapshotDiff(const QString &id) const {
+    auto *b = activeBackend();
+    if (!b)
+        return {};
+    const auto text = Snapshots(folderPath(), b->fileUrl().toLocalFile()).read(id);
+    return text ? Snapshots::diff(b->currentDocumentText(), *text) : QVariantList{};
+}
+
+bool Workspace::restoreSnapshot(const QString &id) {
+    auto *b = activeBackend();
+    if (!b || !b->m_document)
+        return false;
+    Snapshots revisions(folderPath(), b->fileUrl().toLocalFile());
+    const auto text = revisions.read(id);
+    if (!text)
+        return false;
+    if (*text != b->currentDocumentText()) {
+        revisions.capture(b->currentDocumentText(), true);
+        b->replaceRange(0, b->m_document->characterCount() - 1, *text);
+    }
+    return true;
+}
+
+void Workspace::copySnapshot(const QString &id) const {
+    if (!activeBackend())
+        return;
+    const auto text = Snapshots(folderPath(), activeBackend()->fileUrl().toLocalFile()).read(id);
+    if (text)
+        QGuiApplication::clipboard()->setText(*text);
 }
