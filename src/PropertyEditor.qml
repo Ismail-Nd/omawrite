@@ -126,7 +126,8 @@ Popup {
         originalValue = JSON.stringify(value());
         const date = new Date(field.text.slice(0, 10) + "T00:00:00");
         month = isNaN(date.getTime()) ? new Date() : date;
-        const point = anchor.mapToItem(parent, 0, anchor.height);
+        const rtl = Qt.application.layoutDirection === Qt.RightToLeft;
+        const point = anchor.mapToItem(parent, rtl ? anchor.width - width : 0, anchor.height);
         x = Math.max(margins, Math.min(point.x, parent.width - width - margins));
         y = point.y + ui.gap4;
         open();

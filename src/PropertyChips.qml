@@ -11,6 +11,14 @@ Flow {
     readonly property bool editable: pane.viewMode !== "read"
     readonly property int chipHeight: ui.s(22)
 
+    function anchorFor(key) {
+        for (let i = 0; i < properties.count; ++i) {
+            const chip = properties.itemAt(i);
+            if (chip && chip.modelData.key === key) return chip;
+        }
+        return add;
+    }
+
     function display(row) {
         const language = translator.language;
         if (row.type === "checkbox") return row.value === true || row.text === "true" ? "✓" : "–";
@@ -47,6 +55,7 @@ Flow {
     }
 
     Repeater {
+        id: properties
         model: chips.pane.propertyRows
         delegate: Chip {
             id: item

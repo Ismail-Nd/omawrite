@@ -23,7 +23,7 @@ Item {
     readonly property var propertyRows: propertyEditor.rows
     readonly property int bodyStart: viewMode === "live" ? yaml.header.length : 0
     onBodyStartChanged: Qt.callLater(editor.skipHeader)
-    function editProperty(anchor, key) { propertyEditor.showFor(anchor || chips, key); }
+    function editProperty(anchor, key) { propertyEditor.showFor(anchor || chips.anchorFor(key), key); }
     function applyProperty(change) {
         if (editor.readOnly) return;
         const caret = editor.cursorPosition;
@@ -1641,7 +1641,8 @@ Item {
                         return;
                     }
                     if (readOnly) return;
-                    if (needsBodyBreak && event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                    if (needsBodyBreak && event.text >= " " && event.key !== Qt.Key_Delete
+                            && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                         replaceSelectionWith(event.text);
                         event.accepted = true;
                         return;
