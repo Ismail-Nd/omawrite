@@ -31,13 +31,14 @@ Item {
     // Typewriter scrolling keeps the caret's line at the middle of the view.
     property bool typewriter: false
     signal closeReady()
-    onVisibleChanged: if (visible) editor.forceActiveFocus()
+    onVisibleChanged: if (visible) Qt.callLater(focusEditor)
     onTypewriterChanged: if (typewriter) Qt.callLater(editorFlick.ensureCursorVisible)
 
-    function focusEditor() { editor.forceActiveFocus(); }
+    function focusEditor() { if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
     function openFontPicker() { fontPicker.open(); }
     function showShortcuts() { shortcutsDialog.open(); }
     function jumpTo(position) {
+        if (reader.item) { reader.item.jumpTo(position); return; }
         editor.forceActiveFocus();
         editor.cursorPosition = Math.max(0, Math.min(editor.length, position));
         // Bring the heading to the upper third rather than the bottom edge.
@@ -748,8 +749,23 @@ Item {
     Item {
         anchors.fill: parent
 
+        Loader {
+            id: reader
+            anchors.fill: parent
+            active: win.viewMode === "read" && win.visible
+            sourceComponent: ReadView { pane: win }
+            onLoaded: item.focusText()
+            onActiveChanged: if (!active && win.visible) editor.forceActiveFocus()
+        }
+        MarkdownRenderer {
+            id: attachments
+            readonly property string folder: win.hostWindow.attachmentsFolder || backend.uiState("attachmentsFolder", "attachments")
+            readonly property string root: win.library ? win.library.rootPath : ""
+            onAttachmentError: win.hostWindow.showToast(qsTr("Could not save image in the attachments folder."))
+        }
         Flickable {
             id: editorFlick
+            visible: win.viewMode !== "read"
             objectName: "editorScroll"
             anchors.fill: parent
             clip: true
@@ -1426,6 +1442,20 @@ Item {
                     return true;
                 }
 
+                DropArea {
+                    anchors.fill: parent
+                    enabled: !editor.readOnly
+                    onDropped: drop => {
+                        const format = drop.formats.find(f => f.startsWith("image/"))
+                        const embed = drop.hasUrls ? attachments.dropImage(attachments.root, attachments.folder, drop.urls[0])
+                            : format ? attachments.dropData(attachments.root, attachments.folder, drop.getDataAsArrayBuffer(format)) : ""
+                        if (!embed) return
+                        const pos = editor.positionAt(drop.x, drop.y)
+                        EditorMutations.replaceRange(editor, pos, pos, embed)
+                        drop.accept(Qt.CopyAction)
+                    }
+                }
+
                 function pasteClipboardAsPlainText() {
                     var pastedText = backend.clipboardText();
                     if (pastedText.length > 0)
@@ -1568,7 +1598,9 @@ Item {
                         && (event.modifiers & Qt.ShiftModifier)
                         && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
                     if (pasteKey || shiftInsert) {
-                        if (!pasteClipboardUrlAsMarkdownLink())
+                        const embed = attachments.pasteImage(attachments.root, attachments.folder);
+                        if (embed) replaceSelectionWith(embed);
+                        else if (!pasteClipboardUrlAsMarkdownLink())
                             pasteClipboardAsPlainText();
                         event.accepted = true;
                         return;
@@ -1637,7 +1669,7 @@ Item {
                 // positionAt() snaps to the nearest caret, even past the end of a
                 // line, so only count a character the pointer is inside: the one
                 // on either side of that caret, whichever way the text runs.
-                function linkUrlUnder(x, y) {
+                function linkPositionUnder(x, y) {
                     var caret = positionAt(x, y);
                     for (var position = Math.max(0, caret - 1);
                          position <= caret && position < length; ++position) {
@@ -1649,9 +1681,9 @@ Item {
                             ? next.x : box.x + writerFontMetrics.averageCharacterWidth;
                         if (y >= box.y && y < box.y + box.height
                                 && x >= Math.min(box.x, edge) && x < Math.max(box.x, edge))
-                            return backend.linkUrlAt(position);
+                            return position;
                     }
-                    return "";
+                    return -1;
                 }
 
                 MouseArea {
@@ -1662,9 +1694,15 @@ Item {
                     onPositionChanged: (mouse) => {
                         editor.linkHoverX = mouse.x;
                         editor.linkHoverY = mouse.y;
-                        editor.hoveredLinkUrl = editor.linkUrlUnder(mouse.x, mouse.y);
+                        const pos = editor.linkPositionUnder(mouse.x, mouse.y);
+                        editor.hoveredLinkUrl = pos < 0 ? "" : backend.linkUrlAt(pos);
+                        const target = pos >= 0 && win.viewMode === "live" ? backend.wikiLinkAt(pos) : "";
+                        const hit = target ? vault.resolveAnchor(target, win.library.currentPath) : null;
+                        const preview = win.hostWindow.pagePreview;
+                        if (hit && hit.path) preview.track(editor, mouse.x, mouse.y, hit.path, hit.position, mouse.modifiers, 600);
+                        else preview.leave(editor);
                     }
-                    onExited: editor.hoveredLinkUrl = ""
+                    onExited: { editor.hoveredLinkUrl = ""; win.hostWindow.pagePreview.leave(editor); }
                 }
 
                 // Ctrl+click follows a [[link]] or a web link.

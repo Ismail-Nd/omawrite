@@ -1,0 +1,130 @@
+import QtQuick
+import QtQuick.Controls
+import Omawrite.Editor 1.0
+
+Flickable {
+    id: reader
+    objectName: compact ? "previewScroll" : "readView"
+    required property var pane
+    readonly property var ui: pane.ui
+    readonly property var host: pane.hostWindow
+    property var preview: null
+    readonly property bool compact: preview !== null
+    property var folds: []
+    property int revision: 0
+    readonly property int base: compact ? ui.small : pane.editorFontPixelSize
+    readonly property int inset: compact ? ui.gap12 : pane.scaledSize(48)
+    readonly property var page: {
+        return renderer.render(pane.library, compact ? preview.url : pane.backend.fileUrl,
+            compact ? preview.text : pane.textEdit.text, {
+                revision: revision, size: base, width: Math.round(body.width), maxHeight: Math.round(height * .7),
+                lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
+                    && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),
+                palette: pane.backend.themeColors, foreground: ui.text, background: ui.page,
+                light: ui.light, accent: ui.accent, attachments: host.attachmentsFolder || "attachments",
+                folds: folds
+            })
+    }
+
+    clip: true
+    contentWidth: Math.max(width, body.x + body.contentWidth)
+    contentHeight: Math.max(height, body.y + body.implicitHeight + inset)
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+    MarkdownRenderer { id: renderer }
+    Connections {
+        target: reader.pane.library
+        function onIndexChanged() { reader.revision++ }
+    }
+
+    function focusText() { body.forceActiveFocus() }
+    function jumpTo(position) {
+        if (!position) contentY = 0
+        else goTo("0-source-" + position)
+    }
+    function goTo(name) {
+        const at = renderer.anchorPosition(body.textDocument, name)
+        const y = body.y + body.positionToRectangle(at).y - ui.gap16
+        contentY = Math.min(contentHeight - height, Math.max(0, y))
+    }
+    function activate(href) {
+        const action = page.actions[href]
+        if (!action || compact) return
+        if (action.task !== undefined) pane.backend.toggleTask(action.task, false)
+        else if (action.fold !== undefined) {
+            const key = action.fold
+            folds = folds.includes(key) ? folds.filter(x => x !== key) : folds.concat([key])
+        } else if (action.image !== undefined) lightbox.show(page.images, action.image)
+        else if (action.anchor) goTo(action.anchor)
+        else if (action.external) {
+            external.message = action.external
+            external.open()
+        } else if (action.missing) pane.openWikiLink(action.missing)
+        else if (action.path) host.openAt(action.url, action.position)
+    }
+
+    Loader {
+        id: properties
+        x: body.x
+        width: body.width
+        y: reader.inset
+        active: !reader.compact && reader.pane.propertyRows !== undefined
+        onActiveChanged: if (active) loadChips()
+        Component.onCompleted: if (active) loadChips()
+        function loadChips() {
+            if (source.toString() === "")
+                setSource("PropertyChips.qml", { ui: reader.ui, pane: reader.pane })
+        }
+    }
+    TextEdit {
+        id: body
+        objectName: reader.compact ? "previewText" : "readText"
+        width: Math.max(1, reader.compact ? reader.width - reader.inset * 2 - reader.ui.gap16
+                                         : Math.min(reader.width, reader.pane.editorWidth))
+        x: reader.compact ? reader.inset : Math.round((reader.width - width) / 2)
+        y: reader.inset + (properties.height > 0 ? properties.height + reader.ui.gap12 : 0)
+        readOnly: true
+        selectByMouse: !reader.compact
+        activeFocusOnPress: !reader.compact
+        cursorVisible: false
+        cursorDelegate: Item {}
+        textFormat: TextEdit.RichText
+        wrapMode: TextEdit.Wrap
+        font.family: reader.pane.backend.editorFont
+        font.pixelSize: reader.base
+        color: reader.ui.text
+        selectionColor: reader.pane.selectionFill
+        selectedTextColor: reader.pane.selectionTextColor
+        text: reader.page.html
+        onLinkActivated: href => reader.activate(href)
+        MouseArea {
+            anchors.fill: parent
+            enabled: !reader.compact
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+            cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+            onPositionChanged: mouse => {
+                const action = reader.page.actions[body.linkAt(mouse.x, mouse.y)]
+                const preview = reader.host.pagePreview
+                if (action && action.path)
+                    preview.track(body, mouse.x, mouse.y, action.path, action.position, mouse.modifiers, 600)
+                else preview.leave(body)
+            }
+            onExited: reader.host.pagePreview.leave(body)
+        }
+    }
+
+    Lightbox { id: lightbox; ui: reader.ui; host: reader.host }
+    ConfirmDialog {
+        id: external
+        objectName: "externalLinkConfirmation"
+        ui: reader.ui
+        parent: reader.host.contentItem
+        containerWidth: reader.host.width
+        containerHeight: reader.host.height
+        title: qsTr("Open external link?")
+        acceptText: qsTr("Open")
+        onConfirmed: Qt.openUrlExternally(message)
+    }
+}

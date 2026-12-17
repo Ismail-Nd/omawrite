@@ -1,0 +1,117 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Effects
+import Omawrite.Editor 1.0
+
+Popup {
+    id: popup
+    objectName: "hoverPreview"
+    required property var host
+    required property var ui
+    property Item origin
+    property point location
+    property string path
+    property int position: 0
+    property var page: null
+
+    // Keep the same timer while the pointer moves within one target. A
+    // short grace period lets the pointer cross the gap into the preview.
+    function track(item, x, y, file, at, modifiers, delayMs) {
+        if (!file) { leave(item); return }
+        dismiss.stop()
+        const same = path === file && position === at && origin === item
+        location = item.mapToItem(host.contentItem, x, y)
+        origin = item
+        path = file
+        position = at
+        if (same && visible) return
+        if (modifiers & Qt.ControlModifier) showPage()
+        else if (!same) {
+            if (visible) close()
+            pending.interval = delayMs
+            pending.restart()
+        }
+    }
+    function leave(item) {
+        if (origin !== item) return
+        pending.stop()
+        origin = null
+        if (visible && !inside.hovered) dismiss.restart()
+    }
+    function showPage() {
+        pending.stop()
+        if (!origin || !host.activePane) return
+        const target = renderer.preview(host.library, path, position)
+        if (!target.url) return
+        page = target
+        x = Math.max(8, Math.min(host.width - width - 8, location.x))
+        y = location.y + height + 16 <= host.height ? location.y + 8
+            : Math.max(8, location.y - height - 8)
+        open()
+    }
+    function visit() {
+        const url = page.url
+        close()
+        host.closeOverlays()
+        host.openAt(url, position)
+    }
+    parent: host.contentItem
+    width: Math.min(480, ui.s(420), host.width - 16)
+    height: Math.min(360, ui.s(320), host.height - 16)
+    padding: 1
+    focus: false
+    closePolicy: Popup.CloseOnPressOutside
+    onClosed: page = null
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+    exit: Transition {}
+    background: Rectangle {
+        color: popup.ui.page
+        border.color: popup.ui.outline
+        radius: popup.ui.radiusCard
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowVerticalOffset: popup.ui.shadowPopover.y
+            shadowOpacity: popup.ui.shadowPopover.opacity
+            shadowBlur: 0.6
+        }
+    }
+    MarkdownRenderer { id: renderer }
+    Timer { id: pending; onTriggered: popup.showPage() }
+    Timer { id: dismiss; interval: 300; onTriggered: popup.close() }
+    Shortcut { sequence: "Esc"; enabled: popup.visible; onActivated: popup.close() }
+    contentItem: Item {
+        HoverHandler {
+            id: inside
+            onHoveredChanged: {
+                if (hovered) dismiss.stop()
+                else if (!popup.origin) dismiss.restart()
+            }
+        }
+        Loader {
+            anchors.fill: parent
+            active: popup.page !== null && !!popup.host.activePane
+            sourceComponent: ReadView {
+                pane: popup.host.activePane
+                preview: popup.page
+            }
+        }
+        Rectangle {
+            visible: popup.position > 0
+            width: 2
+            height: popup.ui.s(20)
+            y: popup.ui.gap12
+            color: popup.ui.accent
+        }
+        TapHandler { onTapped: popup.visit() }
+        OutlineIconButton {
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: popup.ui.gap6
+            iconName: "link"
+            iconColor: popup.ui.text
+            tooltip: qsTr("Open note")
+            onClicked: popup.visit()
+        }
+    }
+}
