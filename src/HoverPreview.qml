@@ -32,6 +32,15 @@ Popup {
             pending.restart()
         }
     }
+    function trackResult(mount, list, point) {
+        if (!list || !list.visible) { leave(mount); return }
+        const x = point.position.x, y = point.position.y
+        const pos = mount.mapToItem(list, x, y)
+        const row = list.contains(pos) ? list.itemAt(pos.x + list.contentX, pos.y + list.contentY) : null
+        if (row && row.modelData && row.modelData.kind !== "more")
+            track(mount, x, y, row.modelData.path, row.hit ? row.hit.position : 0, point.modifiers, 600)
+        else leave(mount)
+    }
     function leave(item) {
         if (origin !== item) return
         pending.stop()

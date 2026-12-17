@@ -438,6 +438,12 @@ Rectangle {
             active: sidebar.hasFolder && sidebar.mountedViewSource.toString() !== ""
             visible: active
             source: sidebar.mountedViewSource
+            HoverHandler {
+                readonly property var preview: sidebar.Window.window ? sidebar.Window.window.pagePreview : null
+                enabled: sidebar.searching && !!preview && !!viewMount.item && "list" in viewMount.item
+                onPointChanged: if (hovered) preview.trackResult(viewMount, viewMount.item.list, point)
+                onHoveredChanged: if (!hovered && preview) preview.leave(viewMount)
+            }
             onLoaded: {
                 if ("ui" in item) item.ui = Qt.binding(function() { return sidebar.ui; });
                 if ("library" in item) item.library = Qt.binding(function() { return sidebar.library; });
