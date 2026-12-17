@@ -42,6 +42,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString themeSelectionForeground READ themeSelectionForeground NOTIFY themeColorsChanged)
     Q_PROPERTY(QString editorFont READ editorFont WRITE setEditorFont NOTIFY editorFontChanged)
     Q_PROPERTY(QStringList availableFonts READ availableFonts CONSTANT)
+    // Words added by typing (net, never by opening a note), in this run of the
+    // app and today, across every open note. Today's count is kept in the
+    // settings per day.
+    Q_PROPERTY(int wordsWrittenSession READ wordsWrittenSession NOTIFY wordsWrittenChanged)
+    Q_PROPERTY(int wordsWrittenToday READ wordsWrittenToday NOTIFY wordsWrittenChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -126,6 +131,16 @@ public:
     Q_INVOKABLE QVariantMap windowGeometry() const;
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
     Q_INVOKABLE void documentFontChanged();
+    // The stats popover's counts for a text: words (as wordCount counts
+    // them), characters, charactersNoSpaces, sentences, paragraphs,
+    // readingMinutes (200 wpm) and speakingMinutes (130 wpm).
+    Q_INVOKABLE static QVariantMap textStatistics(const QString &text);
+    // Focus mode's lit span around a position: {start, end} of its paragraph
+    // (a run of non-blank lines; a heading, list item or quote line stands
+    // alone), or of its sentence when `sentence` is true.
+    Q_INVOKABLE QVariantMap focusSpan(int position, bool sentence) const;
+    int wordsWrittenSession() const;
+    int wordsWrittenToday() const;
 
 signals:
     void fileUrlChanged();
@@ -143,6 +158,7 @@ signals:
     void saveDialogRequested(const QUrl &suggestedUrl);
     void saveSucceeded();
     void externalChangeDetected(bool deleted, bool locallyModified);
+    void wordsWrittenChanged();
 
 private:
     friend class OmawriteTest;
@@ -208,6 +224,11 @@ private:
     QFutureWatcher<Statistics> m_wordCountWatcher;
     bool m_wordCountStale = false;
     bool m_wordCountAgain = false;
+    // Whether the count in flight follows an edit (and so may add to the
+    // words written), and whether m_wordCount is a real count to compare with.
+    bool m_wordsFromEdit = false;
+    bool m_wordCountKnown = true;
+    static void recordWordsWritten(int delta);
     QTimer m_recoveryTimer;
     QTimer m_autoSaveTimer;
     QFileSystemWatcher m_fileWatcher;

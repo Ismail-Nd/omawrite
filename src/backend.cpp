@@ -2,6 +2,7 @@
 #include "workspace.h"
 
 #include <QClipboard>
+#include <QDate>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QColor>
 #include <QCoreApplication>
@@ -121,7 +122,181 @@ QString Backend::normalizedLinkUrl(const QString &clipboardText) {
     return url.toString();
 }
 
+namespace {
+// Every Backend, so words written in one note tell every window's bindings.
+QList<Backend *> &backendInstances() {
+    static QList<Backend *> instances;
+    return instances;
+}
+int wordsWrittenThisSession = 0;
+QString wordsWrittenKey() {
+    return QStringLiteral("stats/written/") + QDate::currentDate().toString(Qt::ISODate);
+}
+bool keepsWritingStats() {
+    // A screenshot run must leave the writer's settings as they were.
+    return qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT");
+}
+// A heading, list item or quote line is a paragraph of its own.
+bool standsAlone(const QString &line) {
+    static const QRegularExpression re(QStringLiteral("^\\s{0,3}(#{1,6}\\s|[-+*]\\s|\\d+[.)]\\s|>)"));
+    return re.match(line).hasMatch();
+}
+bool isHeading(const QString &line) {
+    static const QRegularExpression re(QStringLiteral("^\\s{0,3}#{1,6}\\s"));
+    return re.match(line).hasMatch();
+}
+bool isBlank(const QString &line) { return line.trimmed().isEmpty(); }
+const QRegularExpression &sentenceEnd() {
+    static const QRegularExpression re(
+        QStringLiteral("[.!?\\x{2026}\\x{3002}\\x{FF01}\\x{FF1F}]+[\"'\\x{201D}\\x{2019})\\]*_]*(?=\\s|$)"));
+    return re;
+}
+const QRegularExpression &hasWord() {
+    static const QRegularExpression re(QStringLiteral("[\\p{L}\\p{N}]"));
+    return re;
+}
+} // namespace
+
+void Backend::recordWordsWritten(int delta) {
+    wordsWrittenThisSession += delta;
+    if (keepsWritingStats()) {
+        QSettings settings;
+        const QString key = wordsWrittenKey();
+        settings.setValue(key, std::max(0, settings.value(key, 0).toInt() + delta));
+    }
+    for (Backend *backend : std::as_const(backendInstances()))
+        emit backend->wordsWrittenChanged();
+}
+
+int Backend::wordsWrittenSession() const {
+    return std::max(0, wordsWrittenThisSession);
+}
+
+int Backend::wordsWrittenToday() const {
+    const int stored = QSettings().value(wordsWrittenKey(), 0).toInt();
+    return std::max(0, keepsWritingStats() ? stored : stored + wordsWrittenThisSession);
+}
+
+QVariantMap Backend::textStatistics(const QString &text) {
+    int characters = 0;
+    int nonSpace = 0;
+    for (QChar c : text) {
+        if (c.isLowSurrogate())
+            continue;
+        ++characters;
+        if (!c.isSpace())
+            ++nonSpace;
+    }
+    // Paragraphs and sentences leave the front matter out; the word count
+    // is the status bar's, front matter included.
+    QStringList lines = text.split(QLatin1Char('\n'));
+    int first = 0;
+    if (!lines.isEmpty() && lines.first().trimmed() == QStringLiteral("---")) {
+        for (int i = 1; i < lines.size(); ++i) {
+            if (lines[i].trimmed() == QStringLiteral("---") || lines[i].trimmed() == QStringLiteral("...")) {
+                first = i + 1;
+                break;
+            }
+        }
+    }
+    int paragraphs = 0;
+    int sentences = 0;
+    QString paragraph;
+    auto finish = [&] {
+        if (paragraph.contains(hasWord())) {
+            ++paragraphs;
+            int tail = 0;
+            QRegularExpressionMatchIterator it = sentenceEnd().globalMatch(paragraph);
+            while (it.hasNext()) {
+                const QRegularExpressionMatch match = it.next();
+                if (paragraph.mid(tail, match.capturedStart() - tail).contains(hasWord()))
+                    ++sentences;
+                tail = match.capturedEnd();
+            }
+            if (paragraph.mid(tail).contains(hasWord()))
+                ++sentences;
+        }
+        paragraph.clear();
+    };
+    for (int i = first; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        if (isBlank(line) || standsAlone(line))
+            finish();
+        if (!isBlank(line))
+            paragraph += line + QLatin1Char(' ');
+        if (isHeading(line))
+            finish();
+    }
+    finish();
+    const int words = countWords(text);
+    return {
+        {QStringLiteral("words"), words},
+        {QStringLiteral("characters"), characters},
+        {QStringLiteral("charactersNoSpaces"), nonSpace},
+        {QStringLiteral("sentences"), sentences},
+        {QStringLiteral("paragraphs"), paragraphs},
+        {QStringLiteral("readingMinutes"), words == 0 ? 0 : (words + 199) / 200},
+        {QStringLiteral("speakingMinutes"), words == 0 ? 0 : (words + 129) / 130},
+    };
+}
+
+QVariantMap Backend::focusSpan(int position, bool sentence) const {
+    QVariantMap span{{QStringLiteral("start"), position}, {QStringLiteral("end"), position}};
+    if (!m_document)
+        return span;
+    const QTextBlock here = m_document->findBlock(std::max(0, position));
+    if (!here.isValid() || isBlank(here.text()))
+        return span;
+    QTextBlock top = here;
+    QTextBlock bottom = here;
+    if (!isHeading(here.text())) {
+        // Up to the paragraph's first line (a list item or quote line opens
+        // the paragraph its continuation lines belong to).
+        while (!standsAlone(top.text())) {
+            const QTextBlock previous = top.previous();
+            if (!previous.isValid() || isBlank(previous.text()) || isHeading(previous.text()))
+                break;
+            top = previous;
+        }
+        for (QTextBlock next = bottom.next(); next.isValid() && !isBlank(next.text()) && !standsAlone(next.text());
+             next = next.next())
+            bottom = next;
+    }
+    const int start = top.position();
+    const int end = bottom.position() + bottom.length() - 1;
+    span[QStringLiteral("start")] = start;
+    span[QStringLiteral("end")] = end;
+    if (!sentence)
+        return span;
+
+    QString text;
+    for (QTextBlock block = top; block.isValid(); block = block.next()) {
+        text += block.text();
+        if (block == bottom)
+            break;
+        text += QLatin1Char('\n');
+    }
+    const int offset = std::clamp(position - start, 0, int(text.size()));
+    int sentenceStart = 0;
+    int sentenceEndAt = int(text.size());
+    QRegularExpressionMatchIterator it = sentenceEnd().globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        if (offset <= match.capturedEnd()) {
+            sentenceEndAt = match.capturedEnd();
+            break;
+        }
+        sentenceStart = match.capturedEnd();
+    }
+    while (sentenceStart < sentenceEndAt && text.at(sentenceStart).isSpace())
+        ++sentenceStart;
+    span[QStringLiteral("start")] = start + sentenceStart;
+    span[QStringLiteral("end")] = start + sentenceEndAt;
+    return span;
+}
+
 Backend::Backend(QObject *parent) : QObject(parent) {
+    backendInstances().append(this);
     // A settings file truncated by a crash reads back as an empty value, and
     // both that and a NaN would clamp to the smallest size rather than fall
     // back to the default.
@@ -198,7 +373,9 @@ Backend::Backend(QObject *parent) : QObject(parent) {
             qOverload<>(&QTimer::start));
 }
 
-Backend::~Backend() = default;
+Backend::~Backend() {
+    backendInstances().removeAll(this);
+}
 
 void Backend::setParentWindow(QWindow *window) {
     m_parentWindow = window;
@@ -527,6 +704,7 @@ bool Backend::editorTextChanged() {
 
     reapplyTypographyToChange();
 
+    m_wordsFromEdit = true;
     scheduleWordCount();
 
     const QString &baseline = m_lastKnownFileText;
@@ -881,8 +1059,11 @@ void Backend::loadDocumentText(const QString &text) {
     m_wordCountAgain = false;
     // Opening a large note should not synchronously scan all its words and
     // headings. Short notes still have immediate counts when switching tabs.
+    // A count after opening never adds to the words written.
+    m_wordsFromEdit = false;
     if (text.size() > 32768) {
         setStatistics({});
+        m_wordCountKnown = false;
         scheduleWordCount();
     } else {
         setStatistics(statistics(text));
@@ -1366,6 +1547,9 @@ Backend::Statistics Backend::statistics(const QString &text) {
 }
 
 void Backend::setStatistics(const Statistics &stats) {
+    if (m_wordsFromEdit && m_wordCountKnown && stats.words != m_wordCount)
+        recordWordsWritten(stats.words - m_wordCount);
+    m_wordCountKnown = true;
     if (m_wordCount != stats.words) {
         m_wordCount = stats.words;
         emit wordCountChanged();
