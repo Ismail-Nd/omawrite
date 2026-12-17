@@ -27,7 +27,16 @@ Item {
     property bool bindMainKeys: false
     property bool bindPaneKeys: false
     // id → [sequences] that replace a command's default keys.
-    property var keyOverrides: ({})
+    // Read back from the settings, where Settings › Hotkeys keeps them as JSON.
+    property var keyOverrides: {
+        const stored = typeof backend !== "undefined" && backend.uiState ? backend.uiState("keyOverrides", "") : "";
+        try {
+            const parsed = JSON.parse(stored);
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
     // Command ids, most recently run first, remembered between sessions.
     // Stored as one line per id: settings keep a string, not a JS array.
     property var recent: {
@@ -166,6 +175,7 @@ Item {
         { id: "new-folder", group: "vault", icon: "folder-plus", title: qsTr("New folder"), keys: [], owner: "registry", enabled: !hasHost || hasFolder },
         { id: "choose-folder", group: "vault", icon: "folder", title: qsTr("Choose notes folder…"), keys: ["Ctrl+Shift+O"], owner: "main" },
         { id: "new-window", group: "vault", icon: "window", title: qsTr("New window"), keys: ["Ctrl+Shift+N"], owner: "main" },
+        { id: "settings", group: "vault", icon: "settings", title: qsTr("Settings"), keys: ["Ctrl+,"], owner: "registry" },
         { id: "quit", group: "vault", icon: "quit", title: qsTr("Quit"), keys: ["Ctrl+Q"], owner: "main" }
     ]
 

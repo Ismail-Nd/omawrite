@@ -3530,9 +3530,14 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
+        // The font command opens Settings at Editor, whose Choose… opens the picker.
+        QObject *sheet = findInWindow<QObject *>(&*window, QStringLiteral("settingsSheet"));
         QObject *picker = findInWindow<QObject *>(&*window, QStringLiteral("fontPicker"));
-        QVERIFY(picker);
+        QVERIFY(sheet && picker);
         QVERIFY(QMetaObject::invokeMethod(window, "runCommand", Q_ARG(QVariant, QStringLiteral("font"))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QCOMPARE(sheet->property("page").toString(), QString("editor"));
+        QVERIFY(QMetaObject::invokeMethod(sheet, "chooseFont"));
         QTRY_VERIFY(picker->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!picker->property("visible").toBool());
@@ -6523,6 +6528,170 @@ private slots:
 
         QTest::keyClick(notes.window, Qt::Key_Escape);
         QTRY_VERIFY(!popover->property("opened").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // ---- W2-F: the Settings sheet -------------------------------------------
+
+    static void clickItem(QQuickWindow *window, QQuickItem *item) {
+        QTest::mouseClick(window, Qt::LeftButton, {},
+                          item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    }
+    // Items inside the sheet's pages, found through its content's item tree.
+    static QQuickItem *sheetItem(QObject *sheet, const QString &name) {
+        return findInWindow<QQuickItem *>(qvariant_cast<QQuickItem *>(sheet->property("contentItem")), name);
+    }
+    static QStringList commandKeys(QQuickWindow *window, const QString &id) {
+        for (const QVariant &entry : window->property("commands").toList())
+            if (entry.toMap().value("id").toString() == id)
+                return entry.toMap().value("keys").toStringList();
+        return {};
+    }
+
+    // Ctrl+, and the sidebar foot's gear open one sheet; Esc closes it.
+    void opensSettingsFromItsKeyAndTheSidebar() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Note.md"), "# Note\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Note.md")));
+        auto *sheet = findInWindow<QObject *>(notes.window, "settingsSheet");
+        QVERIFY(sheet);
+        QTest::keyClick(notes.window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        // ↓ walks the page list.
+        const QString first = sheet->property("page").toString();
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTRY_VERIFY(sheet->property("page").toString() != first);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!sheet->property("visible").toBool());
+
+        auto *gear = findInWindow<QQuickItem *>(notes.window, "settingsButton");
+        QVERIFY(gear);
+        clickItem(notes.window, gear);
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!sheet->property("visible").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // The font presets and the line width change the open note at once.
+    void settingsChangeTheDocumentFontAndMeasure() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Note.md"), "# Note\n\nSome words.\n");
+        const auto cleanup = qScopeGuard([] { QSettings().remove("editor/font"); });
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(directory.filePath("Note.md"));
+        QVERIFY(editor);
+        auto *pane = notes.pane();
+        auto *sheet = findInWindow<QObject *>(notes.window, "settingsSheet");
+        QVERIFY(sheet);
+        QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("editor")));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+
+        auto *serif = sheetItem(sheet, "segment:serif");
+        QVERIFY(serif);
+        clickItem(notes.window, serif);
+        QTRY_COMPARE(editor->property("font").value<QFont>().family(), QString("serif"));
+        auto *mono = sheetItem(sheet, "segment:mono");
+        clickItem(notes.window, mono);
+        QTRY_COMPARE(editor->property("font").value<QFont>().family(), QString("IBM Plex Mono"));
+
+        const int normal = pane->property("editorWidth").toInt();
+        clickItem(notes.window, sheetItem(sheet, "segment:60"));
+        QTRY_VERIFY(pane->property("editorWidth").toInt() < normal);
+        const int narrow = pane->property("editorWidth").toInt();
+        QCOMPARE(qRound(narrow * 72.0 / 60), normal);
+        clickItem(notes.window, sheetItem(sheet, "segment:0"));
+        QTRY_VERIFY(pane->property("editorWidth").toInt() > normal);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // A recorded key replaces the command's own and works at once; a key
+    // another command has asks first, and ↩ moves it over.
+    void rebindsAHotkeyAndWarnsAboutAConflict() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Note.md"), "# Note\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Note.md")));
+        auto *window = notes.window;
+        auto *sheet = findInWindow<QObject *>(window, "settingsSheet");
+        QVERIFY(sheet);
+        QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("hotkeys")));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        // The search narrows the list as you type.
+        QTRY_VERIFY(sheetItem(sheet, "hotkeySearchInput"));
+        sheetItem(sheet, "hotkeySearchInput")->setProperty("text", "sidebar");
+        QTRY_VERIFY(sheetItem(sheet, "keycap:sidebar:0"));
+        clickItem(window, sheetItem(sheet, "keycap:sidebar:0"));
+        QTRY_COMPARE(sheet->property("recordingId").toString(), QString("sidebar"));
+        QTest::keyClick(window, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(commandKeys(window, "sidebar"), QStringList({"Ctrl+Alt+J"}));
+        QCOMPARE(sheet->property("recordingId").toString(), QString());
+
+        // Ctrl+O belongs to Go to note: recording it warns and changes nothing yet.
+        QMetaObject::invokeMethod(sheet, "beginRecording", Q_ARG(QVariant, QStringLiteral("sidebar")), Q_ARG(QVariant, 0));
+        QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
+        QTRY_COMPARE(sheet->property("conflictId").toString(), QString("switch"));
+        auto *hint = sheetItem(sheet, "hotkeyHint");
+        QVERIFY(hint && hint->property("text").toString().contains("Go to note"));
+        QCOMPARE(commandKeys(window, "sidebar"), QStringList({"Ctrl+Alt+J"}));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(sheet->property("recordingId").toString(), QString());
+        QVERIFY(sheet->property("opened").toBool());
+        QCOMPARE(commandKeys(window, "switch"), QStringList({"Ctrl+O"}));
+
+        // The new key works once the sheet is closed.
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!sheet->property("visible").toBool());
+        const bool shown = window->property("sidebarVisible").toBool();
+        QTest::keyClick(window, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(window->property("sidebarVisible").toBool(), !shown);
+
+        // ↩ on a conflict takes the key over from the other command.
+        QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, QStringLiteral("hotkeys")));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QMetaObject::invokeMethod(sheet, "beginRecording", Q_ARG(QVariant, QStringLiteral("sidebar")), Q_ARG(QVariant, 0));
+        QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
+        QTRY_COMPARE(sheet->property("conflictId").toString(), QString("switch"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(commandKeys(window, "sidebar"), QStringList({"Ctrl+O"}));
+        QCOMPARE(commandKeys(window, "switch"), QStringList());
+
+        clickItem(window, sheetItem(sheet, "resetAllKeys"));
+        QTRY_COMPARE(commandKeys(window, "switch"), QStringList({"Ctrl+O"}));
+        QCOMPARE(commandKeys(window, "sidebar"), QStringList({"Ctrl+\\"}));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // What the sheet sets is there after a restart.
+    void settingsSurviveARestart() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Note.md"), "# Note\n");
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui"); });
+        {
+            NotesWindow notes(directory.path());
+            QVERIFY(notes.ok);
+            notes.keepUiState = true;
+            auto *store = qvariant_cast<QObject *>(notes.window->property("settings"));
+            QVERIFY(store);
+            QMetaObject::invokeMethod(store, "set", Q_ARG(QVariant, QStringLiteral("measure")), Q_ARG(QVariant, 88));
+            QMetaObject::invokeMethod(store, "set", Q_ARG(QVariant, QStringLiteral("linkStyle")), Q_ARG(QVariant, QStringLiteral("markdown")));
+            QMetaObject::invokeMethod(store, "set", Q_ARG(QVariant, QStringLiteral("confirmTrash")), Q_ARG(QVariant, false));
+            QMetaObject::invokeMethod(store, "setKeys", Q_ARG(QVariant, QStringLiteral("sidebar")),
+                                      Q_ARG(QVariant, QVariant(QStringList({"Ctrl+Alt+K"}))));
+            QCOMPARE(commandKeys(notes.window, "sidebar"), QStringList({"Ctrl+Alt+K"}));
+        }
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *store = qvariant_cast<QObject *>(notes.window->property("settings"));
+        QVERIFY(store);
+        QCOMPARE(store->property("measure").toInt(), 88);
+        QCOMPARE(store->property("linkStyle").toString(), QString("markdown"));
+        QCOMPARE(store->property("confirmTrash").toBool(), false);
+        QCOMPARE(commandKeys(notes.window, "sidebar"), QStringList({"Ctrl+Alt+K"}));
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

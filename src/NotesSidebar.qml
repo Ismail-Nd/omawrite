@@ -35,6 +35,9 @@ Rectangle {
                                            : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
     signal settingsRequested()
+    // From Settings › Files & links.
+    property bool updateLinksOnRename: true
+    property bool confirmTrash: true
     function openCalendar(configure = false) { if (configure) calendar.configure(); else calendar.show(dailyButton); }
     CalendarPopover {
         id: calendar
@@ -642,7 +645,7 @@ Rectangle {
                             const source = modelData.path;
                             sidebar.editingPath = "";
                             if (expandable) sidebar.library.renameFolder(source, name);
-                            else sidebar.library.renameNote(source, name, true);
+                            else sidebar.library.renameNote(source, name, sidebar.updateLinksOnRename);
                         }
                         onRenameCanceled: sidebar.editingPath = ""
                         dropTarget: folderDrop.containsDrag
@@ -779,7 +782,8 @@ Rectangle {
                 anchors.leftMargin: ui.s(8); anchors.rightMargin: ui.s(8)
                 spacing: ui.s(6)
                 SideButton {
-                    iconName: "settings"; tooltip: qsTr("Font settings")
+                    objectName: "settingsButton"
+                    iconName: "settings"; tooltip: qsTr("Settings (Ctrl+,)")
                     onClicked: sidebar.settingsRequested()
                 }
                 Label {
@@ -972,7 +976,9 @@ Rectangle {
             palette.text: sidebar.ui.danger
             onTriggered: {
                 trash.entry = fileMenu.entry;
-                trash.open();
+                // A folder always asks; a note only when Settings says so.
+                if (sidebar.confirmTrash || fileMenu.entry.directory) trash.open();
+                else trash.confirmed();
             }
         }
     }
@@ -993,7 +999,7 @@ Rectangle {
             if (mode === "folder") sidebar.library.createFolder(path, value);
             else if (mode === "note") sidebar.library.createNote(path, value);
             else if (mode === "move") sidebar.moveRequested(path, value);
-            else sidebar.library.renameNote(path, value, true);
+            else sidebar.library.renameNote(path, value, sidebar.updateLinksOnRename);
         }
     }
     ConfirmDialog {

@@ -195,7 +195,7 @@ ApplicationWindow {
         if (activePane) activePane.focusEditor();
     }
     function createNote(title) {
-        if (library) library.createNote("", title);
+        if (library) library.createNote(settingsStore.newNoteFolderPath(), title);
         else if (!workspace.createEntry(title, false)) errorDialog.show(workspace.status);
     }
     function runCommand(id) {
@@ -247,12 +247,16 @@ ApplicationWindow {
         case "pin": if (library && library.currentPath !== "") library.setPinned(library.currentPath, !library.currentPinned); break;
         case "rename": if (sidebar.visible && sidebar.beginRename()) break;
             if (library && library.currentPath !== "") renameDialog.ask(library.currentPath, current.fileName.replace(/\.(md|markdown)$/i, "")); break;
-        case "trash": if (library && library.currentPath !== "") trashDialog.ask(library.currentPath, current.fileName); break;
+        case "trash": if (library && library.currentPath !== "") {
+                if (settingsStore.confirmTrash) trashDialog.ask(library.currentPath, current.fileName);
+                else library.trashNote(library.currentPath);
+            } break;
         case "export-html": exportDialog.ask("html"); break;
         case "export-pdf": exportDialog.ask("pdf"); break;
         case "print": current.printDocument(); break;
         case "copy-html": current.copyAsHtml(); break;
-        case "font": if (activePane) activePane.openFontPicker(); break;
+        case "font": settingsSheet.show("editor"); break;
+        case "settings": settingsSheet.show(); break;
         case "bigger": current.increaseTextSize(); break;
         case "smaller": current.decreaseTextSize(); break;
         case "reset-size": current.resetTextSize(); break;
@@ -262,6 +266,10 @@ ApplicationWindow {
         }
     }
     CommandRegistry { id: registry; host: window; bindMainKeys: true; bindPaneKeys: true }
+    // What Settings edits (src/SettingsStore.qml), for the panes and views.
+    SettingsStore { id: settingsStore; host: window; registry: registry }
+    readonly property var settings: settingsStore
+    readonly property string attachmentsFolder: settingsStore.attachmentsFolder
     readonly property var commands: registry.entries
 
     onClosing: function(event) {
@@ -343,7 +351,7 @@ ApplicationWindow {
                 else if (!workspace.createEntry(name, true)) errorDialog.show(workspace.status);
             } else {
                 const slash = name.lastIndexOf("/");
-                if (window.library) window.library.createNote(slash >= 0 ? name.slice(0, slash) : "", slash >= 0 ? name.slice(slash + 1) : name);
+                if (window.library) window.library.createNote(slash >= 0 ? name.slice(0, slash) : settingsStore.newNoteFolderPath(), slash >= 0 ? name.slice(slash + 1) : name);
                 else if (!workspace.createEntry(/\.(md|markdown)$/i.test(name) ? name : name + ".md", false)) errorDialog.show(workspace.status);
             }
         }
@@ -357,9 +365,9 @@ ApplicationWindow {
         containerWidth: window.width
         containerHeight: window.height
         title: qsTr("Rename note")
-        hint: qsTr("Links to it in other notes are updated too.")
+        hint: settingsStore.updateLinksOnRename ? qsTr("Links to it in other notes are updated too.") : ""
         acceptText: qsTr("Rename")
-        onAcceptedText: function(name) { window.library.renameNote(path, name, true); }
+        onAcceptedText: function(name) { window.library.renameNote(path, name, settingsStore.updateLinksOnRename); }
         onClosed: window.focusEditor()
     }
     ConfirmDialog {
@@ -421,7 +429,7 @@ ApplicationWindow {
         id: actionsMenu
         objectName: "noteActions"
         Repeater {
-            model: ["save", "save-as", "open", "rename", "pin", "font", "export-html", "export-pdf", "palette", "shortcuts"]
+            model: ["save", "save-as", "open", "rename", "pin", "export-html", "export-pdf", "palette", "shortcuts", "settings"]
             delegate: MenuItem {
                 required property string modelData
                 readonly property var entry: window.commands.find(c => c.id === modelData)
@@ -430,6 +438,18 @@ ApplicationWindow {
                 onTriggered: window.runCommand(modelData)
             }
         }
+    }
+
+    SettingsSheet {
+        id: settingsSheet
+        ui: theme
+        store: settingsStore
+        registry: registry
+        host: window
+        workspace: window.workspace
+        containerWidth: window.width
+        containerHeight: window.height
+        onClosed: Qt.callLater(window.focusEditor)
     }
 
     CommandPalette {
@@ -629,7 +649,9 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             width: window.sidebarFloats ? Math.min(window.sidebarSize, window.width - theme.s(64))
                                         : Math.min(window.sidebarSize, window.width * 0.36)
-            onSettingsRequested: window.runCommand("font")
+            onSettingsRequested: window.runCommand("settings")
+            updateLinksOnRename: settingsStore.updateLinksOnRename
+            confirmTrash: settingsStore.confirmTrash
             onOpenUrl: function(url) { window.sidebarOverlayOpen = false; window.workspace.openFile(url); }
             onOpenAt: function(url, position) { window.sidebarOverlayOpen = false; window.openAt(url, position); }
             onOpenMatch: function(url, position, length, newTab) {

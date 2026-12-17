@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
+// Any installed family for the document, filtered as you type. Opened from
+// Settings › Editor, which also has the Mono, Sans and Serif presets.
 Popup {
     id: picker
 
@@ -42,7 +44,7 @@ Popup {
     }
 
     // Shrink to fit when a filter leaves only a few fonts.
-    readonly property real headerHeight: scaledSize(34) + scaledSize(30) + 19
+    readonly property real headerHeight: scaledSize(34) + 13
     height: Math.min(maximumHeight, topPadding + bottomPadding + headerHeight
                      + Math.max(scaledSize(36), fontList.contentHeight))
 
@@ -68,39 +70,6 @@ Popup {
     contentItem: Column {
         spacing: 6
 
-        Row {
-            width: parent.width
-            height: picker.scaledSize(30)
-            spacing: 4
-            Repeater {
-                model: [
-                    { label: qsTr("Mono"), family: picker.defaultFont },
-                    { label: qsTr("Sans"), family: typeof sansFamily === "string" ? sansFamily : "sans-serif" },
-                    { label: qsTr("Serif"), family: typeof serifFamily === "string" ? serifFamily : "serif" }
-                ]
-                delegate: Button {
-                    required property var modelData
-                    width: (parent.width - 8) / 3
-                    height: parent.height
-                    padding: 0
-                    text: modelData.label
-                    onClicked: picker.choose(modelData.family)
-                    background: Rectangle {
-                        radius: Math.min(4, picker.cornerRadius)
-                        color: picker.highlightColor
-                        opacity: parent.modelData.family === picker.currentFont ? 0.22 : parent.hovered ? 0.12 : 0.05
-                    }
-                    contentItem: Label {
-                        text: parent.text
-                        font.family: parent.modelData.family
-                        font.pixelSize: picker.scaledSize(14)
-                        color: picker.textColor
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-            }
-        }
         Item {
             width: parent.width
             height: picker.scaledSize(34)

@@ -49,7 +49,7 @@ Item {
     onTypewriterChanged: if (typewriter) Qt.callLater(editorFlick.ensureCursorVisible)
 
     function focusEditor() { if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
-    function openFontPicker() { fontPicker.open(); }
+    function openFontPicker() { hostWindow.runCommand("font"); }
     function showShortcuts() { shortcutsDialog.open(); }
     // `length`, when given, selects that much from `position` (a search hit).
     function jumpTo(position, length) {
@@ -100,7 +100,9 @@ Item {
     readonly property int footerHeight: 0
     readonly property int toolbarHeight: 0
     readonly property int editorWidth: Math.min(
-        Math.round(writerFontMetrics.averageCharacterWidth * 72),
+        // Settings › Line width: 60, 72 or 88 characters, 0 for the full width.
+        hostWindow.settings && hostWindow.settings.measure === 0 ? width
+            : Math.round(writerFontMetrics.averageCharacterWidth * (hostWindow.settings ? hostWindow.settings.measure : 72)),
         Math.max(0, width - Math.min(width / 4, scaledSize(96))))
     property bool closeConfirmed: false
     property bool searchOpen: false
@@ -654,7 +656,7 @@ Item {
             for (let i = 0; i < results.count && rows.length < 20; ++i) {
                 const r = results.get(i);
                 const name = typeof vault !== "undefined" && r.path ? vault.linkTextFor(r.path, library.currentPath) : "";
-                rows.push({ title: r.title, detail: r.folder, icon: "file", name: name || r.title });
+                rows.push({ title: r.title, detail: r.folder, icon: "file", name: name || r.title, path: r.path || "" });
             }
         }
         if (q !== "" && !rows.some(function(r) { return r.title.toLowerCase() === q.toLowerCase(); }))
@@ -697,7 +699,11 @@ Item {
         if (kind === "wiki") {
             // A closing ]] already there is taken over rather than doubled.
             if (editor.getText(end, end + 2) === "]]") end += 2;
-            EditorMutations.replaceRange(editor, start, end, "[[" + row.name + "]]");
+            // Settings › Files & links: wiki or Markdown, and which path.
+            const settings = hostWindow.settings;
+            EditorMutations.replaceRange(editor, start, end, settings
+                ? settings.formatLink(row.path || "", row.name, row.title, library ? library.currentPath : "")
+                : "[[" + row.name + "]]");
             return;
         }
         if (kind === "new-template") {
@@ -1720,6 +1726,11 @@ Item {
                                && indentListItems(event.key === Qt.Key_Backtab
                                                   || (event.modifiers & Qt.ShiftModifier))) {
                         event.accepted = true;
+                    } else if (!commandModifier && event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)
+                               && win.hostWindow.settings && win.hostWindow.settings.indentText !== "\t") {
+                        // Settings › Tab key: spaces in place of a tab.
+                        EditorMutations.replaceRange(editor, selectionStart, selectionEnd, win.hostWindow.settings.indentText);
+                        event.accepted = true;
                     } else if (!commandModifier
                                && (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp)) {
                         movePage(event.key === Qt.Key_PageDown ? 1 : -1,
@@ -1874,28 +1885,6 @@ Item {
             active: win.chromeHidden
         }
 
-        FontPicker {
-            id: fontPicker
-            objectName: "fontPicker"
-            surfaceColor: win.ui.floating
-            outlineColor: win.ui.outline
-            cornerRadius: win.ui.radiusCard
-            parent: win
-            x: Math.round((win.width - width) / 2)
-            y: Math.round((win.height - height) / 2)
-            width: Math.min(win.width, win.scaledSize(320))
-            maximumHeight: Math.min(win.scaledSize(440), win.height - 80)
-            fonts: backend.availableFonts
-            currentFont: backend.editorFont
-            defaultFont: "IBM Plex Mono"
-            darkMode: win.darkMode
-            textScale: win.textScale
-            textColor: win.textColor
-            mutedColor: win.mutedColor
-            highlightColor: backend.themeAccent
-            onFontChosen: function(family) { backend.editorFont = family; }
-            onClosed: editor.forceActiveFocus()
-        }
 
 
         // The find bar floats over the top of the text, centered on the
