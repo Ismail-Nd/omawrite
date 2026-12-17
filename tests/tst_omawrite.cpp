@@ -30,6 +30,8 @@
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "workspace.h"
+#include "templates.h"
+#include <QCryptographicHash>
 #include "noteslibrary.h"
 #include "vaultindex.h"
 #include "searchquery.h"
@@ -733,6 +735,182 @@ private slots:
         NotesLibrary reopened(workspace);
         QTRY_COMPARE(reopened.pinned()->count(), 1);
         QCOMPARE(reopened.recent()->get(0).value("path").toString(), notes.currentPath());
+    }
+
+    void expandsTemplateDatesAndCursorOnce() {
+        const QLocale saved;
+        const auto restore = qScopeGuard([&] { QLocale::setDefault(saved); });
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        const QDateTime when(QDate(2024, 2, 29), QTime(16, 5, 9));
+        const auto result = Templates::expand(
+            "{{title}} {{date}} {{time}} {{cursor}}{{date:ddd dddd MMMM D, YYYY [at] HH:mm:ss}}\n"
+            "{{yesterday}} / {{tomorrow:YYYYMMDD}} {{unknown}}", "📍 {{time}}", when);
+        const QString prefix = QStringLiteral("📍 {{time}} 2024-02-29 16:05 ");
+        QCOMPARE(result.cursor, prefix.size());
+        QCOMPARE(result.text, prefix + "Thu Thursday February 29, 2024 at 16:05:09\n2024-02-28 / 20240301 {{unknown}}");
+        QCOMPARE(Templates::format(when, "YYYYMMDDHHmm"), "202402291605");
+        QCOMPARE(Templates::expand("Keep this", "", when).cursor, -1);
+    }
+
+    void opensFormattedDailyAndUniqueNotes() {
+        QTemporaryDir dir, other;
+        QVERIFY(QDir(dir.path()).mkdir("Snippets"));
+        writeFile(dir.filePath("Snippets/Log.md"), "# {{title}}\n{{date}} {{cursor}}to {{tomorrow}}");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *ws = qobject_cast<Workspace *>(notes.backend.workspace());
+        ws->setTemplateFolder("Snippets");
+        ws->setDailyFolder("Logs");
+        ws->setDailyFormat("YYYY/MM/DD");
+        ws->setDailyTemplate("Log.md");
+        QTRY_COMPARE(notes.library->templates()->count(), 1);
+        const QDate date(2024, 2, 29);
+        const auto daily = dir.filePath("Logs/2024/02/29.md");
+        QCOMPARE(notes.library->dailyPath(date), daily);
+        notes.library->openDailyDate(date);
+        QTRY_COMPARE(notes.currentPath(), daily);
+        QCOMPARE(readFile(daily), QByteArray("# 29\n2024-02-29 to 2024-03-01"));
+        QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), 16);
+        QTRY_COMPARE(notes.library->dailyDays(2024, 2), QVariantList{29});
+        notes.library->stepDaily(1);
+        QTRY_COMPARE(notes.currentPath(), dir.filePath("Logs/2024/03/01.md"));
+        notes.library->stepDaily(-1);
+        QTRY_COMPARE(notes.currentPath(), daily);
+        QSignalSpy done(notes.library, &NotesLibrary::completed);
+        notes.library->createUniqueNote();
+        notes.library->createUniqueNote();
+        QTRY_COMPARE(done.count(), 2);
+        QVERIFY(done.at(0).at(1) != done.at(1).at(1));
+        for (const auto &args : done) {
+            const QString name = QFileInfo(args.at(1).toString()).fileName();
+            QVERIFY(QRegularExpression(R"(^\d{12}( 2)?\.md$)").match(name).hasMatch());
+        }
+        ws->setFolder(QUrl::fromLocalFile(other.path()));
+        QCOMPARE(ws->dailyFolder(), "Daily");
+        ws->setFolder(QUrl::fromLocalFile(dir.path()));
+        QCOMPARE(ws->dailyTemplate(), "Log.md");
+        QCOMPARE(notes.library->dailyPath(date), daily);
+        ws->setDailyFolder("../escape");
+        QVERIFY(notes.library->dailyPath(date).isEmpty());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void insertsTemplatesAsOneEditAndOpensCalendar() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("Templates"));
+        QVERIFY(QDir(dir.path()).mkdir("Daily"));
+        const auto today = QDate::currentDate();
+        const auto name = today.toString(Qt::ISODate);
+        writeFile(dir.filePath("Daily/" + name + ".md"), "Today");
+        writeFile(dir.filePath("Templates/Agenda.md"), "{{title}} {{cursor}}here");
+        writeFile(dir.filePath("Start.md"), "abc");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Start.md"));
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->templates()->count(), 1);
+        editor->setProperty("cursorPosition", 1);
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("insert-template"))));
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(editor->property("text").toString(), "aStart herebc");
+        QCOMPARE(editor->property("cursorPosition").toInt(), 7);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(editor->property("text").toString(), "abc");
+        editor->setProperty("cursorPosition", 0);
+        typeInto(notes.window, "/template");
+        QTRY_COMPARE(notes.pane()->property("popoverQuery").toString(), "template");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.pane()->property("popoverKind").toString(), "template");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(editor->property("text").toString(), "Start hereabc");
+        auto *button = findInWindow<QQuickItem *>(notes.window, "dailyNoteButton");
+        QVERIFY(button);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "calendarDay:" + name));
+        auto *cell = findInWindow<QQuickItem *>(notes.window, "calendarDay:" + name);
+        auto *dot = findInWindow<QQuickItem *>(cell, "dailyDot");
+        QVERIFY(dot && dot->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_Right);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), notes.library->dailyPath(today.addDays(1)));
+        QTest::keyClick(notes.window, Qt::Key_D, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(notes.currentPath(), notes.library->dailyPath(today));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void migratesPinsAndReordersBookmarksWithoutChangingCli() {
+        QTemporaryDir dir, other;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString file = dir.filePath("Map.md");
+        writeFile(file, "# Map\n## Route");
+        const QString key = "notes/" + QString::fromLatin1(
+            QCryptographicHash::hash(dir.path().toUtf8(), QCryptographicHash::Sha256).toHex()) + "/pins";
+        QSettings().setValue(key, QStringList{file});
+        Backend backend;
+        auto *ws = qobject_cast<Workspace *>(backend.workspace());
+        ws->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary library(ws);
+        QTRY_COMPARE(library.pinned()->count(), 1);
+        QCOMPARE(ws->bookmarks().size(), 1);
+        QVERIFY(ws->addBookmark("file", file, "Route"));
+        QVERIFY(ws->addBookmark("group", "Travel"));
+        QVERIFY(ws->moveBookmark(2, 0, "inside"));
+        QVERIFY(ws->moveBookmark(2, 0, "inside"));
+        QVERIFY(!ws->moveBookmark(0, 1, "after"));
+        QVERIFY(ws->renameBookmark(2, "Directions"));
+        QVERIFY(ws->moveBookmark(2, 1, "before"));
+        QVERIFY(ws->addBookmark("search", "tag:#travel", "", true, false));
+        QVERIFY(ws->addBookmark("folder", "Trips"));
+        const QString json = dir.filePath(".omawrite/bookmarks.json");
+        const auto saved = readFile(json);
+        const auto items = QJsonDocument::fromJson(saved).object().value("items").toArray();
+        QCOMPARE(items.at(2).toObject().value("items").toArray().first().toObject().value("title").toString(), "Directions");
+        ws->setFolder(QUrl::fromLocalFile(other.path()));
+        QVERIFY(ws->bookmarks().isEmpty());
+        ws->setFolder(QUrl::fromLocalFile(dir.path()));
+        QCOMPARE(ws->bookmarks().size(), 5);
+        QCOMPARE(ws->bookmarks().at(3).toMap().value("subpath").toString(), "#Route");
+        QString output, error;
+        QTextStream out(&output), err(&error);
+        QCOMPARE(Cli::runNotes({"list", "--json"}, out, err), 0);
+        out.flush();
+        QCOMPARE(QJsonDocument::fromJson(output.toUtf8()).array().size(), 1);
+        QCOMPARE(readFile(json), saved);
+        library.setPinned(file, false);
+        QCOMPARE(ws->bookmarks().size(), 4);
+        ws->setFolder(QUrl::fromLocalFile(dir.path()));
+        QVERIFY(ws->bookmarkedFiles().isEmpty());
+        writeFile(json, "external edit");
+        QVERIFY(!ws->removeBookmark(0));
+        QCOMPARE(readFile(json), QByteArray("external edit"));
+    }
+
+    void dragsABookmarkIntoAGroup() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Map.md"), "# Map\n## Route");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *ws = qobject_cast<Workspace *>(notes.backend.workspace());
+        QVERIFY(ws->addBookmark("file", dir.filePath("Map.md"), "Route"));
+        QVERIFY(ws->addBookmark("group", "Travel"));
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("bookmarks"))));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "bookmark:1"));
+        auto *source = findInWindow<QQuickItem *>(notes.window, "bookmark:1");
+        auto *target = findInWindow<QQuickItem *>(notes.window, "bookmark:0");
+        QVERIFY(target);
+        QTRY_VERIFY(source->width() > 0 && source->y() > 0);
+        const QPoint start = source->mapToScene(source->boundingRect().center()).toPoint();
+        const QPoint end = target->mapToScene(target->boundingRect().center()).toPoint();
+        QTest::mousePress(notes.window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(notes.window, start + QPoint(30, 0), 30);
+        QTest::mouseMove(notes.window, end, 50);
+        QTest::mouseRelease(notes.window, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_COMPARE(ws->bookmarks().at(1).toMap().value("depth").toInt(), 1);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, start);
+        QTRY_COMPARE(notes.currentPath(), dir.filePath("Map.md"));
+        QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), 6);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     void createsNotesAtomicallyAndUsesDailyTemplate() {
