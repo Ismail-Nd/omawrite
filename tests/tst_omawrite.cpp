@@ -916,6 +916,64 @@ private slots:
         QCOMPARE(readFile(json), QByteArray("external edit"));
     }
 
+    void createsFromTheTemplatePickerAndOpensDailySettings() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("Templates"));
+        writeFile(dir.filePath("Templates/Plan.md"), "# {{title}}\n{{cursor}}Body");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->templates()->count(), 1);
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("new-template"))));
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        auto *dialog = findInWindow<QObject *>(notes.window, "fromTemplateDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        typeInto(notes.window, "work/atlas");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), dir.filePath("work/atlas.md"));
+        QCOMPARE(readFile(notes.currentPath()), QByteArray("# atlas\nBody"));
+        QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), 8);
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("calendar"))));
+        auto *button = findInWindow<QQuickItem *>(notes.window, "dailySettingsButton");
+        QVERIFY(button);
+        QTRY_VERIFY(button->isVisible());
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+        auto *sheet = findInWindow<QObject *>(notes.window, "settingsSheet");
+        QVERIFY(sheet);
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QCOMPARE(sheet->property("page").toString(), "daily");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void restoresABookmarkedSearchWithBothToggles() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Map.md"), "# Map\n## Route");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *index = qvariant_cast<VaultIndex *>(notes.engine.rootContext()->contextProperty("vault"));
+        QVERIFY(index);
+        index->setSearchCaseSensitive(true);
+        index->setSearchRegex(true);
+        index->setSearchQuery("Rout.");
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("bookmark-search"))));
+        index->setSearchQuery("other");
+        index->setSearchCaseSensitive(false);
+        index->setSearchRegex(false);
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, QString("bookmarks"))));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "bookmark:0"));
+        auto *row = findInWindow<QQuickItem *>(notes.window, "bookmark:0");
+        QTRY_VERIFY(row->width() > 0);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          row->mapToScene(row->boundingRect().center()).toPoint());
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "searchViewField"));
+        auto *field = findInWindow<QQuickItem *>(notes.window, "searchViewField");
+        QTRY_COMPARE(field->property("text").toString(), "Rout.");
+        QVERIFY(index->searchCaseSensitive() && index->searchRegex());
+        QTRY_COMPARE(index->searchResults()->count(), 1);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void dragsABookmarkIntoAGroup() {
         QTemporaryDir dir;
         writeFile(dir.filePath("Map.md"), "# Map\n## Route");
