@@ -223,6 +223,32 @@ class OmawriteTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void navigatesAndGrowsLiveTables() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Grid.md");
+        const QByteArray source = "Start\n\n| Name | Day |\n| --- | --- |\n| Ada | Mon |\n\nEnd";
+        writeFile(path, source);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", source.indexOf("Name"));
+        auto *pill = findInWindow<QQuickItem *>(notes.pane(), "tablePill");
+        QVERIFY(pill);
+        QTRY_VERIFY(pill->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_Tab);
+        QCOMPARE(editor->property("cursorPosition").toInt(), source.indexOf("Day"));
+        QTest::keyClick(notes.window, Qt::Key_Tab, Qt::ShiftModifier);
+        QCOMPARE(editor->property("cursorPosition").toInt(), source.indexOf("Name"));
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(editor->property("cursorPosition").toInt(), source.indexOf("Ada"));
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(editor->property("text").toString().count('\n'), source.count('\n') + 1);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(editor->property("text").toString(), QString::fromUtf8(source));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void transformsMarkdownTableCells() {
         const QString table = "before\n| H | Count |\n|---|---:|\n| a\\|b | 2 |\nafter";
         const int start = table.indexOf('H'), last = table.indexOf('2');
