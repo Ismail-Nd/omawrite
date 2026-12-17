@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 
-// A status bar icon button: a 14 px stroke icon at 0.55 that comes to full
-// ink under the pointer, with a 28 px hit area around its 16 px box.
+// A status bar icon button: a 14 px stroke icon that comes to full ink under
+// the pointer, with a 28 px hit area around its 16 px box. Its colour is the
+// muted text already, so at rest it keeps 0.85 of that rather than 0.55.
 Item {
     id: control
 
@@ -27,7 +28,7 @@ Item {
         height: 14
         name: control.iconName
         color: control.iconColor
-        opacity: !control.enabled ? 0.3 : hitArea.containsMouse ? 1 : 0.55
+        opacity: !control.enabled ? 0.3 : hitArea.containsMouse ? 1 : 0.85
     }
 
     MouseArea {
