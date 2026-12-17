@@ -25,7 +25,11 @@ ApplicationWindow {
     // left; focus mode always starts off, so the window never opens bare.
     property bool sidebarVisible: backend.uiState("sidebarVisible", true)
     property bool inspectorVisible: backend.uiState("inspectorVisible", false)
+    property url sidebarArtSource: ""
+    property bool noteListVisible: backend.uiState("noteListVisible", false)
+    onNoteListVisibleChanged: backend.setUiState("noteListVisible", noteListVisible)
     property bool focusMode: false
+    onFocusModeChanged: if (focusMode) closeOverlays()
     // Focus mode fades the chrome out (EXIT 150 ms) before it leaves the
     // layout, and back in when it ends. `focusDimming` is what stays lit:
     // "paragraph", "sentence" or "off" (FocusOverlay).
@@ -35,7 +39,7 @@ ApplicationWindow {
     property string focusDimming: backend.uiState("focusDimming", "paragraph")
     onFocusDimmingChanged: backend.setUiState("focusDimming", focusDimming)
     function cycleFocusDimming() { focusDimming = focusDimming === "paragraph" ? "sentence" : focusDimming === "sentence" ? "off" : "paragraph"; }
-    // The writing goal and its progress, for the status bar and the HUD.
+    // The writing goal and its progress, for the dock and the HUD.
     readonly property var goals: statsPopover
     property bool typewriterMode: backend.uiState("typewriterMode", false)
     onSidebarVisibleChanged: backend.setUiState("sidebarVisible", sidebarVisible)
@@ -70,8 +74,22 @@ ApplicationWindow {
     // Esc, a click outside, or when a note is chosen, and their docked state
     // is kept for when the window widens again.
     readonly property bool sidebarFloats: width < theme.s(820)
-    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || chromeHidden ? 0 : Math.min(sidebarSize, width * 0.36) + 1
-    readonly property bool panelFloats: width < theme.s(1000) || width - sidebarInlineWidth - theme.inspectorWidth < theme.s(480)
+    readonly property int sideWidth: Math.min(Math.max(theme.s(200), sidebarSize), width * (sidebarFloats ? 0.5 : 0.36))
+    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || chromeHidden ? 0 : sideWidth + theme.islandGap
+    readonly property int listWidth: theme.s(248)
+    readonly property int deskWidth: width - 2 * theme.islandGap - sidebarInlineWidth
+    readonly property bool listFloats: sidebarFloats || deskWidth - listWidth - theme.islandGap < theme.s(480)
+    property bool listOverlayOpen: false
+    readonly property bool listShown: !!library && sidebarShown && (listFloats ? listOverlayOpen : noteListVisible)
+    readonly property int listInlineWidth: listShown && !listFloats ? listWidth + theme.islandGap : 0
+    readonly property bool panelFloats: width < theme.s(1000)
+        || deskWidth - listInlineWidth - theme.inspectorWidth - theme.islandGap < theme.s(480)
+    onListFloatsChanged: listOverlayOpen = false
+    onSidebarShownChanged: if (!sidebarShown) listOverlayOpen = false
+    function toggleNoteList() {
+        if (listFloats) { panelOverlayOpen = false; listOverlayOpen = !listOverlayOpen; }
+        else noteListVisible = !noteListVisible;
+    }
     property bool sidebarOverlayOpen: false
     property bool panelOverlayOpen: false
     readonly property bool sidebarShown: !chromeHidden && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
@@ -85,6 +103,7 @@ ApplicationWindow {
     }
     function toggleInspector() {
         focusMode = false;
+        listOverlayOpen = false;
         if (panelFloats) { sidebarOverlayOpen = false; panelOverlayOpen = !panelOverlayOpen; }
         else inspectorVisible = !inspectorVisible;
     }
@@ -95,10 +114,22 @@ ApplicationWindow {
     }
     function showInspector() {
         focusMode = false;
+        listOverlayOpen = false;
         if (panelFloats) { sidebarOverlayOpen = false; panelOverlayOpen = true; }
         else inspectorVisible = true;
     }
-    function closeOverlays() { sidebarOverlayOpen = false; panelOverlayOpen = false; }
+    function closeOverlays() { sidebarOverlayOpen = false; panelOverlayOpen = false; listOverlayOpen = false; }
+    readonly property string panelTab: inspector.tab
+    function showPanelTab(tab) {
+        if (panelShown && inspector.tab === tab) toggleInspector();
+        else { inspector.showTab(tab); showInspector(); }
+    }
+    function revealFolder(path) { showSidebar(); sidebar.revealFolder(path); }
+    function toggleStats() { statsPopover.opened ? statsPopover.close() : statsPopover.open(); }
+    function showNoteMenu(anchor) {
+        actionsMenu.popup(anchor, anchor.width - actionsMenu.width, -actionsMenu.height - theme.gap8);
+    }
+    function closeTab(index) { closingAll = false; requestTabClose(index); }
     property bool closingAll: false
     property bool closeConfirmed: false
     title: (current.modified ? "* " : "") + current.fileName + " — Omawrite"
@@ -274,7 +305,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !preview.visible && (window.sidebarOverlayOpen || window.panelOverlayOpen)
+        enabled: !preview.visible && (window.sidebarOverlayOpen || window.listOverlayOpen || window.panelOverlayOpen)
         onActivated: { window.closeOverlays(); window.focusEditor(); }
     }
     Shortcut {
@@ -401,22 +432,24 @@ ApplicationWindow {
         }
     }
 
+    readonly property real documentCenter: body.x + centerColumn.x + centerColumn.width / 2
+    readonly property real dockTop: height - (chromeHidden ? 0 : theme.islandGap + theme.gap16 + theme.dockHeight)
     StatsPopover {
         id: statsPopover
         ui: theme
         host: window
         current: window.current
         pane: window.activePane
-        anchorRight: window.width - theme.gap8
-        anchorBottom: window.height - (statusBar.visible ? statusBar.height : 0)
+        anchorRight: Math.min(window.width - theme.gap8, window.documentCenter + width / 2)
+        anchorBottom: window.dockTop
         onClosed: window.focusEditor()
     }
 
     Toast {
         id: toast
         ui: theme
-        centerX: centerColumn.x + centerColumn.width / 2
-        bottomY: window.height - (statusBar.visible ? statusBar.height : 0)
+        centerX: window.documentCenter
+        bottomY: window.dockTop
     }
 
     Menu {
@@ -470,26 +503,19 @@ ApplicationWindow {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
+        anchors.margins: window.chromeHidden ? 0 : theme.islandGap
+
         RowLayout {
             anchors.fill: parent
-            spacing: 0
-
+            spacing: theme.islandGap
             Item {
-                id: sidebarSlot
                 visible: window.sidebarShown && !window.sidebarFloats
-                Layout.preferredWidth: sidebar.width
+                Layout.preferredWidth: window.sideWidth
                 Layout.fillHeight: true
-            }
-            Rectangle {
-                visible: sidebarSlot.visible
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                color: resize.containsMouse ? theme.accent : theme.hairline
-                z: 2
                 MouseArea {
                     id: resize
-                    anchors.centerIn: parent
-                    width: 7
+                    anchors.left: parent.right
+                    width: theme.islandGap
                     height: parent.height
                     hoverEnabled: true
                     cursorShape: Qt.SplitHCursor
@@ -499,45 +525,43 @@ ApplicationWindow {
                         if (!pressed) return;
                         const x = mapToItem(window.contentItem, mouse.x, 0).x;
                         const direction = Qt.application.layoutDirection === Qt.RightToLeft ? -1 : 1;
-                        window.sidebarSize = Math.max(theme.s(200), Math.min(theme.s(420), sidebar.width + direction * (x - origin)));
+                        window.sidebarSize = Math.max(theme.s(200), Math.min(theme.s(420), sidebarIsland.width + direction * (x - origin)));
                         origin = x;
                     }
                     onReleased: backend.setUiState("sidebarWidth", window.sidebarSize)
                     onDoubleClicked: { window.sidebarSize = theme.sidebarWidth; backend.setUiState("sidebarWidth", window.sidebarSize); }
                 }
             }
-
-            ColumnLayout {
+            Item {
+                visible: window.listShown && !window.listFloats
+                Layout.preferredWidth: window.listWidth
+                Layout.fillHeight: true
+            }
+            Island {
                 id: centerColumn
+                objectName: "documentIsland"
+                ui: theme
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 0
+                radius: window.chromeHidden ? 0 : theme.islandRadius
+                border.width: window.chromeHidden ? 0 : 1
+                shadow: window.chromeHidden ? null : theme.shadowIsland
                 TabStrip {
                     id: tabStrip
                     objectName: "topBar"
                     ui: theme
+                    host: window
                     workspace: window.workspace
-                    visible: !window.chromeHidden
-                    opacity: window.chromeOpacity
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: implicitHeight
-                    sidebarOpen: window.sidebarShown
-                    inspectorOpen: window.panelShown
-                    onToggleSidebar: window.toggleSidebar()
-                    onToggleInspector: window.toggleInspector()
-                    viewMode: window.viewMode
-                    onViewModeRequested: mode => window.viewMode = mode
-                    canGoBack: window.visit > 0
-                    canGoForward: window.visit + 1 < window.visits.length
-                    onGoBack: window.navigate(-1)
-                    onGoForward: window.navigate(1)
-                    onOpenNoteMenu: actionsMenu.popup(noteMenuAnchor, noteMenuAnchor.width - actionsMenu.width, noteMenuAnchor.height)
-                    onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                 }
-                Rectangle { visible: tabStrip.visible; opacity: window.chromeOpacity; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
                 Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    id: documentStack
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    anchors.topMargin: tabStrip.visible ? tabStrip.height : 0
+                    anchors.bottomMargin: window.chromeHidden ? 0 : theme.islandRadius
                     Repeater {
                         id: documents
                         objectName: "documents"
@@ -558,128 +582,130 @@ ApplicationWindow {
                         }
                     }
                 }
-                StatusBar {
+                FloatingDock {
                     id: statusBar
                     objectName: "statusBar"
-                    visible: !window.chromeHidden
-                    opacity: window.chromeOpacity
-                    Layout.fillWidth: true
                     ui: theme
+                    host: window
                     current: window.current
                     pane: window.activePane
-                    library: window.library
-                    workspace: window.workspace
-                    viewMode: window.viewMode
-                    typewriter: window.typewriterMode
-                    saveFailed: !!(pane && pane.saveFailed)
-                    onRetrySave: window.current.save()
-                    goals: statsPopover
-                    onWordsClicked: statsPopover.opened ? statsPopover.close() : statsPopover.open()
-                    onLinksClicked: { inspector.showTab("links"); window.showInspector(); }
-                    onFolderClicked: folderPath => { window.showSidebar(); sidebar.revealFolder(folderPath); }
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: theme.gap16
                 }
+                HoverHandler { onPointChanged: statusBar.reveal() }
             }
-
-            Rectangle { visible: panelSlot.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.hairline }
             Item {
-                id: panelSlot
                 visible: window.panelShown && !window.panelFloats
-                Layout.preferredWidth: inspector.width
+                Layout.preferredWidth: theme.inspectorWidth
                 Layout.fillHeight: true
             }
         }
 
-        // A click outside a floating panel closes it.
         MouseArea {
             objectName: "overlayDismiss"
             anchors.fill: parent
             z: 10
-            visible: (window.sidebarShown && window.sidebarFloats) || (window.panelShown && window.panelFloats)
+            visible: window.sidebarOverlayOpen || window.listOverlayOpen || window.panelOverlayOpen
             onPressed: window.closeOverlays()
         }
-        // Floating, a panel lifts on the Popover look: an outline on its
-        // open edge and a shadow band past it.
-        Rectangle {
-            z: 11
-            visible: sidebar.visible && window.sidebarFloats
-            anchors.left: sidebar.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: theme.s(12)
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, theme.shadowPopover.opacity) }
-                GradientStop { position: 1; color: "transparent" }
-            }
-            Rectangle { width: 1; height: parent.height; color: theme.outline }
-        }
-        Rectangle {
-            z: 11
-            visible: inspector.visible && window.panelFloats
-            anchors.right: inspector.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: theme.s(12)
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, theme.shadowPopover.opacity) }
-            }
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.outline }
-        }
 
-        NotesSidebar {
-            id: sidebar
-            objectName: "notesSidebar"
+        // Draw docked and overlay panels from the same instances. Keep their
+        // selection, expanded folders and search text on a window resize.
+        component SideIsland: Island {
             ui: theme
-            workspace: window.workspace
-            library: window.library
-            current: window.current
-            visible: window.sidebarShown
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             opacity: window.chromeOpacity
-            z: window.sidebarFloats ? 11 : 0
+            Behavior on x { NumberAnimation { duration: theme.enterDuration; easing.type: Easing.OutCubic } }
+        }
+        SideIsland {
+            id: sidebarIsland
+            objectName: "sidebarIsland"
             anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: window.sidebarFloats ? Math.min(window.sidebarSize, window.width - theme.s(64))
-                                        : Math.min(window.sidebarSize, window.width * 0.36)
-            onSettingsRequested: window.runCommand("settings")
-            onDailySettingsRequested: window.runCommand("daily-settings")
-            updateLinksOnRename: settingsStore.updateLinksOnRename
-            confirmTrash: settingsStore.confirmTrash
-            onOpenUrl: function(url) { window.sidebarOverlayOpen = false; window.workspace.openFile(url); }
-            onOpenAt: function(url, position) { window.sidebarOverlayOpen = false; window.openAt(url, position); }
-            onOpenMatch: function(url, position, length, newTab) {
-                window.sidebarOverlayOpen = false;
-                window.openAt(url, position, length, newTab);
+            width: window.sideWidth
+            color: window.sidebarFloats ? theme.islandFill : theme.sidebarFill
+            z: window.sidebarFloats || window.listOverlayOpen ? 11 : 0
+            visible: window.sidebarShown
+            Loader {
+                id: sidebarArt
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 1
+                height: theme.barHeight + theme.fieldHeight + theme.viewTabsHeight
+                active: window.sidebarArtSource.toString() !== ""
+                onActiveChanged: if (active) setSource(window.sidebarArtSource, { ui: theme })
             }
-            searchViewSource: "SearchView.qml"
-            onChooseFolder: folderDialog.open()
-            onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
-            onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
-            onDismissed: window.focusEditor()
+            NotesSidebar {
+                id: sidebar
+                objectName: "notesSidebar"
+                ui: theme
+                workspace: window.workspace
+                library: window.library
+                current: window.current
+                anchors.fill: parent
+                anchors.margins: 1
+                color: "transparent"
+                noteListOpen: window.listShown
+                onToggleNoteList: window.toggleNoteList()
+                onSettingsRequested: window.runCommand("settings")
+                onDailySettingsRequested: window.runCommand("daily-settings")
+                updateLinksOnRename: settingsStore.updateLinksOnRename
+                confirmTrash: settingsStore.confirmTrash
+                onOpenUrl: function(url) { window.closeOverlays(); window.workspace.openFile(url); }
+                onOpenAt: function(url, position) { window.closeOverlays(); window.openAt(url, position); }
+                onOpenMatch: function(url, position, length, newTab) {
+                    window.closeOverlays();
+                    window.openAt(url, position, length, newTab);
+                }
+                searchViewSource: "SearchView.qml"
+                onChooseFolder: folderDialog.open()
+                onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
+                onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
+                onDismissed: window.focusEditor()
+            }
         }
 
-        RightPanel {
-            id: inspector
-            objectName: "inspector"
+        NoteListColumn {
+            id: noteList
+            objectName: "noteListColumn"
             ui: theme
-            current: window.current
             library: window.library
-            pane: window.activePane
-            folderPath: window.workspace.folderPath
-            // Docked beside the editor, or floating over it in a narrow window.
-            visible: window.panelShown
-            opacity: window.chromeOpacity
-            z: window.panelFloats ? 11 : 0
-            anchors.right: parent.right
+            anchors.left: sidebarIsland.right
+            anchors.leftMargin: theme.islandGap
             anchors.top: parent.top
             anchors.bottom: parent.bottom
+            width: Math.min(window.listWidth, parent.width - sidebarIsland.width - theme.islandGap)
+            opacity: window.chromeOpacity
+            visible: window.listShown
+            z: window.listFloats ? 12 : 0
+            onOpenUrl: url => { window.closeOverlays(); window.workspace.openFile(url); window.focusEditor(); }
+        }
+
+        SideIsland {
+            objectName: "rightIsland"
+            anchors.right: parent.right
             width: Math.min(theme.inspectorWidth, window.width - theme.s(64))
-            onOpenUrl: function(url) { window.workspace.openFile(url); }
-            onOpenAt: function(url, position, newTab) { window.openAt(url, position, 0, newTab); }
-            onNotify: function(text, undo) { window.showToast(text, undo); }
-            onClose: { if (window.panelFloats) window.panelOverlayOpen = false; else window.inspectorVisible = false; }
+            z: window.panelFloats ? 11 : 0
+            visible: window.panelShown
+            RightPanel {
+                id: inspector
+                objectName: "inspector"
+                ui: theme
+                current: window.current
+                library: window.library
+                pane: window.activePane
+                folderPath: window.workspace.folderPath
+                anchors.fill: parent
+                anchors.margins: 1
+                color: "transparent"
+                onOpenUrl: function(url) { window.workspace.openFile(url); }
+                onOpenAt: function(url, position, newTab) { window.openAt(url, position, 0, newTab); }
+                onNotify: function(text, undo) { window.showToast(text, undo); }
+                onClose: { if (window.panelFloats) window.panelOverlayOpen = false; else window.inspectorVisible = false; }
+            }
         }
     }
     Component.onCompleted: {

@@ -1177,9 +1177,9 @@ private slots:
         QCOMPARE(backlinks.first().toObject().value("relativePath").toString(), "B.md");
     }
 
-    // W1-A: the chrome. A 40 px top bar and a 28 px status bar (at the
+    // W3-A: a slim 32 px local header and a 44 px dock (at the
     // desktop's text scale), and no permanent formatting row under the tabs.
-    void chromeHasFortyAndTwentyEightPixelBarsAndNoToolbar() {
+    void chromeHasLocalHeaderAndDockAndNoToolbar() {
         QTemporaryDir directory;
         writeFile(directory.filePath("Roadmap.md"), "# Roadmap\n\nPlans for the year.\n");
         NotesWindow notes(directory.path());
@@ -1190,8 +1190,8 @@ private slots:
         QVERIFY(topBar);
         QVERIFY(statusBar);
         const qreal scale = notes.backend.desktopTextScale();
-        QCOMPARE(qRound(topBar->height()), std::max(1, int(std::lround(40 * scale))));
-        QCOMPARE(qRound(statusBar->height()), std::max(1, int(std::lround(28 * scale))));
+        QCOMPARE(qRound(topBar->height()), std::max(1, int(std::lround(32 * scale))));
+        QCOMPARE(qRound(statusBar->height()), std::max(1, int(std::lround(44 * scale))));
         // Formatting lives in the selection toolbar, the / menu and the keys:
         // no bold or heading button shows anywhere at rest.
         std::function<int(QQuickItem *)> formattingButtons = [&](QQuickItem *item) {

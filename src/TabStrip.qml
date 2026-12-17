@@ -2,43 +2,42 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The top bar (spec §4), 40 px, with no formatting in it: the sidebar's
-// button, back and forward through the notes this window visited, the open
-// notes as pill tabs, then at the far end the Live · Source · Read switch,
-// the right panel's button and the note's ⋯ menu.
-//
-// A tab is a 24 px pill, 180 px wide shrinking to 96: a 0.14 fill and full ink
-// for the active one, none and 0.65 ink for the rest, 0.08 under the pointer.
-// The close × sits in a 16 px circle on hover and on the active tab; a 6 px
-// dot takes its place while the note has unsaved changes, until hovered.
-// When the tabs no longer fit they scroll, and a ⌄ button lists them all.
+// A local header so that each document island can have its own tabs.
+// Navigation stays beside the tabs. Writing controls live on the dock.
 Rectangle {
     id: strip
     required property var ui
     required property var workspace
-    property bool sidebarOpen: true
-    property bool inspectorOpen: false
-    property bool canGoBack: false
-    property bool canGoForward: false
-    property string viewMode: "live"
-    readonly property alias noteMenuAnchor: noteMenuButton
+    required property var host
+    readonly property bool sidebarOpen: host.sidebarShown
+    readonly property bool inspectorOpen: host.panelShown
+    readonly property bool canGoBack: host.visit > 0
+    readonly property bool canGoForward: host.visit + 1 < host.visits.length
     signal toggleSidebar()
     signal toggleInspector()
     signal goBack()
     signal goForward()
-    signal viewModeRequested(string mode)
-    signal openNoteMenu()
     signal closeTab(int index)
+    onToggleSidebar: host.toggleSidebar()
+    onToggleInspector: host.toggleInspector()
+    onGoBack: host.navigate(-1)
+    onGoForward: host.navigate(1)
+    onCloseTab: index => host.closeTab(index)
+    visible: !host.chromeHidden
+    opacity: host.chromeOpacity
+    function tabLabel(document, name) {
+        return document === host.graphDocument ? qsTr("Graph") : name.replace(/\.(md|markdown)$/i, "");
+    }
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property real fillScale: ui.dark ? 1 : 0.7
 
-    color: ui.page
-    implicitHeight: ui.barHeight
+    color: "transparent"
+    implicitHeight: ui.documentHeaderHeight
 
     component BarButton: OutlineIconButton {
         iconColor: strip.ui.text
-        radius: strip.ui.radiusSmall
+        radius: height / 2
         fillScale: strip.fillScale
         implicitWidth: strip.ui.iconButton
         implicitHeight: strip.ui.iconButton
@@ -98,6 +97,7 @@ Rectangle {
                         id: tab
                         objectName: "tab" + index
                         required property int index
+                        required property var document
                         required property string tabTitle
                         required property bool dirty
                         readonly property bool active: strip.workspace.activeIndex === index
@@ -107,12 +107,12 @@ Rectangle {
                             (tabScroll.width - strip.ui.s(30)) / Math.max(1, tabs.count) - strip.ui.gap6))
                         height: tabRow.height
                         Accessible.role: Accessible.PageTab
-                        Accessible.name: tab.tabTitle
+                        Accessible.name: strip.tabLabel(tab.document, tab.tabTitle)
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
-                            height: strip.ui.tabHeight
-                            radius: strip.ui.radiusSmall
+                            height: strip.ui.pillHeight
+                            radius: height / 2
                             color: tab.active ? strip.ui.selected : tab.hovered ? strip.ui.hover : "transparent"
                         }
                         MouseArea {
@@ -127,13 +127,21 @@ Rectangle {
                         }
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: strip.ui.gap8
+                            anchors.leftMargin: strip.ui.gap12
                             anchors.rightMargin: strip.ui.gap4
                             spacing: strip.ui.gap4
+                            OutlineIcon {
+                                visible: tab.document === strip.host.graphDocument
+                                name: "link"
+                                color: strip.ui.muted
+                                Layout.preferredWidth: strip.ui.iconSize
+                                Layout.preferredHeight: strip.ui.iconSize
+                            }
                             Label {
+                                font.weight: tab.active ? Font.Medium : Font.Normal
                                 horizontalAlignment: Text.AlignLeft
                                 Layout.fillWidth: true
-                                text: tab.tabTitle.replace(/\.(md|markdown)$/i, "")
+                                text: strip.tabLabel(tab.document, tab.tabTitle)
                                 color: tab.active ? strip.ui.text : strip.ui.muted
                                 font.family: strip.ui.uiFont
                                 font.pixelSize: strip.ui.small
@@ -169,7 +177,7 @@ Rectangle {
                 OutlineIconButton {
                     objectName: "newTabButton"
                     anchors.verticalCenter: parent.verticalCenter
-                    iconName: "plus"; iconColor: strip.ui.text; radius: strip.ui.radiusSmall
+                    iconName: "plus"; iconColor: strip.ui.text; radius: height / 2
                     fillScale: strip.fillScale
                     implicitWidth: strip.ui.iconButton; implicitHeight: strip.ui.iconButton; iconSize: strip.ui.smallIconSize
                     tooltip: qsTr("New tab (Ctrl+N)")
@@ -203,7 +211,8 @@ Rectangle {
                     required property int index
                     required property string tabTitle
                     required property bool dirty
-                    text: (dirty ? "● " : "") + tabTitle.replace(/\.(md|markdown)$/i, "")
+                    required property var document
+                    text: (dirty ? "● " : "") + strip.tabLabel(document, tabTitle)
                     checkable: true
                     checked: strip.workspace.activeIndex === index
                     onTriggered: strip.workspace.activeIndex = index
@@ -215,89 +224,12 @@ Rectangle {
 
         Item { Layout.preferredWidth: strip.ui.gap8 }
 
-        // Live · Source · Read: a 24 px track at the button fill with the
-        // chosen segment raised.
-        Rectangle {
-            id: modeSwitch
-            objectName: "viewModeSwitch"
-            Layout.alignment: Qt.AlignVCenter
-            implicitHeight: strip.ui.tabHeight
-            implicitWidth: modeRow.implicitWidth + 2 * strip.ui.gap2
-            radius: strip.ui.radiusSmall
-            color: strip.ui.rest
-            Accessible.role: Accessible.PageTabList
-            Row {
-                id: modeRow
-                anchors.centerIn: parent
-                spacing: 0
-                Repeater {
-                    model: [
-                        { mode: "live", label: qsTr("Live"), key: qsTr("Live preview (Ctrl+E)") },
-                        { mode: "source", label: qsTr("Source"), key: qsTr("Markdown source (Ctrl+E)") },
-                        { mode: "read", label: qsTr("Read"), key: qsTr("Reading view") }
-                    ]
-                    delegate: Rectangle {
-                        id: segment
-                        required property var modelData
-                        objectName: "viewMode_" + modelData.mode
-                        readonly property bool chosen: strip.viewMode === modelData.mode
-                        width: Math.max(strip.ui.s(52), segmentLabel.implicitWidth + 2 * strip.ui.gap8)
-                        height: strip.ui.tabHeight - 2 * strip.ui.gap2
-                        radius: Math.min(strip.ui.radiusSmall, strip.ui.s(3))
-                        color: chosen ? strip.ui.raised : "transparent"
-                        Accessible.role: Accessible.PageTab
-                        Accessible.name: modelData.label
-                        Accessible.checked: chosen
-                        // The design language's raised shadow, y 1 blur 2,
-                        // drawn as a one-pixel line under the segment.
-                        Rectangle {
-                            visible: segment.chosen
-                            z: -1
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 1
-                            width: parent.width; height: parent.height
-                            radius: parent.radius
-                            color: Qt.rgba(0, 0, 0, strip.ui.dark ? 0.3 : 0.12)
-                        }
-                        Label {
-                            id: segmentLabel
-                            anchors.centerIn: parent
-                            text: segment.modelData.label
-                            color: segment.chosen || segmentMouse.containsMouse ? strip.ui.text : strip.ui.muted
-                            font.family: strip.ui.uiFont
-                            font.pixelSize: strip.ui.small
-                            font.weight: segment.chosen ? Font.Medium : Font.Normal
-                            textFormat: Text.PlainText
-                        }
-                        MouseArea {
-                            id: segmentMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: strip.viewModeRequested(segment.modelData.mode)
-                        }
-                        ToolTip.visible: segmentMouse.containsMouse
-                        ToolTip.text: modelData.key
-                        ToolTip.delay: 450
-                    }
-                }
-            }
-        }
-
-        Item { Layout.preferredWidth: strip.ui.gap4 }
-
         BarButton {
             objectName: "inspectorToggle"
             iconName: "panel-right"
             checkedLook: strip.inspectorOpen
             tooltip: strip.inspectorOpen ? qsTr("Hide right panel (Ctrl+Shift+I)") : qsTr("Show right panel (Ctrl+Shift+I)")
             onClicked: strip.toggleInspector()
-        }
-        BarButton {
-            id: noteMenuButton
-            objectName: "noteMenuButton"
-            iconName: "more"
-            tooltip: qsTr("Note menu")
-            onClicked: strip.openNoteMenu()
         }
     }
 }

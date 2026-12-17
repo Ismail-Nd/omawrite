@@ -20,7 +20,9 @@
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
         <file alias="SearchView.qml">SearchView.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>
-        <file>StatusBar.qml</file>
+        <file>Island.qml</file>
+        <file>NoteListColumn.qml</file>
+        <file>FloatingDock.qml</file>
         <file>Toast.qml</file>
         <file>StatsPopover.qml</file>
         <file>FocusOverlay.qml</file>
