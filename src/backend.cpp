@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "workspace.h"
 
 #include <QClipboard>
 #include <QtConcurrent/QtConcurrentRun>
@@ -1202,7 +1203,9 @@ QUrl Backend::suggestedSaveUrl() const {
     if (m_fileUrl.isLocalFile())
         return m_fileUrl;
 
-    const QString savedDirectory = QSettings().value(lastSaveDirectorySetting).toString();
+    const QUrl notesFolder = QSettings().value("workspace/folder").toUrl();
+    const QString savedDirectory = notesFolder.isLocalFile() && QDir(notesFolder.toLocalFile()).exists()
+        ? notesFolder.toLocalFile() : QSettings().value(lastSaveDirectorySetting).toString();
     const QDir directory = savedDirectory.isEmpty() || !QDir(savedDirectory).exists()
         ? QDir::home()
         : QDir(savedDirectory);
@@ -1333,4 +1336,9 @@ void Backend::reapplyTypographyToChange() {
     cursor.mergeBlockFormat(lineHeightFormat());
     cursor.endEditBlock();
     m_formattingTypography = false;
+}
+
+QObject *Backend::workspace() {
+    if (!m_workspace) m_workspace = new Workspace(this);
+    return m_workspace;
 }

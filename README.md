@@ -1,6 +1,10 @@
 # Omawrite
 
-A dead-simple Markdown writing app built with Qt Quick and C++ that automatically follows system dark/light mode.
+A Markdown notes workspace built with Qt Quick and C++, with tabs, a folder sidebar, and system dark/light mode.
+
+This local edition adds independent document tabs, a notes folder that can be switched anytime, subfolders and new-note creation, and a Markdown formatting toolbar. Your notes remain ordinary `.md` files. Pick **Choose notes folder…** in the sidebar to begin; this choice is remembered. Files outside that folder can still be opened in tabs.
+
+Tabs retain their own cursor, scroll position, undo history, file watchers, draft recovery, and autosave behavior. Closing a modified tab asks before discarding changes. Use **+** beside NOTES to create a file, with relative names such as `Projects/meeting.md`. The folder button creates folders. Drag notes onto folders to move them; drop onto the notes folder name at the top to move them back to the top level. Conflicting names are rejected, and open tabs retain their edits and follow the moved file. Expand a folder to browse its notes; the filter applies to the visible tree. The toolbar provides bold, italic, headings, lists, checkboxes, inline code, and links.
 
 <img width="2948" height="3227" alt="screenshot-2026-06-23_15-24-08" src="https://github.com/user-attachments/assets/4e930c0d-edda-4046-b444-a59eff523329" />
 <img width="2948" height="3227" alt="screenshot-2026-06-23_15-23-23" src="https://github.com/user-attachments/assets/8ced7c26-961b-4ded-b263-84403001a951" />
@@ -21,7 +25,10 @@ Install via the Omarchy Package Repository via the `omawrite` package. It's inst
 - `Ctrl+Shift+S` saves as.
 - `Ctrl+O` opens a Markdown file through the portal picker.
 - `Ctrl+P` opens the system print dialog.
-- `Ctrl+N` opens a new Omawrite window.
+- `Ctrl+N` opens a new tab; `Ctrl+W` closes the current tab.
+- `Ctrl+Tab` and `Ctrl+Shift+Tab` move between tabs.
+- `Ctrl+Shift+N` opens a new window.
+- `Ctrl+Shift+O` chooses the notes folder; `Ctrl+\` toggles the sidebar.
 - `Ctrl+Z`, `Ctrl+Shift+Z`, and `Ctrl+Y` handle undo and redo.
 - `Super+F` toggles fullscreen. Qt maps this key as `Meta+F`.
 - `Ctrl+F` searches the document. Use `Enter` or `Ctrl+G` for the next match and `Shift+Enter` for the previous match.

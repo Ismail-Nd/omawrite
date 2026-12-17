@@ -21,7 +21,21 @@
 #include "cli.h"
 
 #include "backend.h"
+#include "workspace.h"
 #include "markdownhighlighter.h"
+
+// Repeater delegates belong to the visual tree, which can differ from QObject ownership.
+template<typename T> T findInWindow(QObject *root, const QString &name) {
+    if (!root) return nullptr;
+    if (root->objectName() == name) return qobject_cast<T>(root);
+    if (auto found = root->findChild<T>(name)) return found;
+    if (auto *window = qobject_cast<QQuickWindow *>(root))
+        return findInWindow<T>(window->contentItem(), name);
+    if (auto *item = qobject_cast<QQuickItem *>(root))
+        for (auto *child : item->childItems())
+            if (auto found = findInWindow<T>(child, name)) return found;
+    return nullptr;
+}
 
 // Counts QML "Binding loop detected" warnings while it is alive, forwarding
 // everything to the previous handler so test output stays intact.
@@ -59,6 +73,251 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                            m_settingsDirectory.path());
+    }
+
+    void workspaceCreatesNotesWithoutEscapingTheFolder() {
+        QTemporaryDir directory;
+        QTemporaryDir outside;
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        QVERIFY(workspace);
+        workspace->setFolder(QUrl::fromLocalFile(directory.path()));
+        QVERIFY(workspace->createEntry("Projects/meeting", false));
+        QVERIFY(QFileInfo::exists(directory.filePath("Projects/meeting.md")));
+        QCOMPARE(workspace->rowCount(), 2);
+        QVERIFY(!workspace->createEntry("Projects/meeting", false));
+        QVERIFY(!workspace->createEntry("../escape.md", false));
+        QVERIFY(QFile::link(outside.path(), directory.filePath("outside")));
+        QVERIFY(!workspace->createEntry("outside/secret.md", false));
+        QVERIFY(!QFileInfo::exists(outside.filePath("secret.md")));
+        QSettings().remove("workspace/folder");
+    }
+
+    void workspaceDoesNotDuplicateOpenFiles() {
+        QTemporaryDir directory;
+        const QString path=directory.filePath("note.md");
+        writeFile(path, "# Note");
+        Backend backend;
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->openFile(QUrl::fromLocalFile(path));
+        QCOMPARE(workspace->rowCount(), 2);
+        workspace->setActiveIndex(0);
+        workspace->openFile(QUrl::fromLocalFile(path));
+        QCOMPARE(workspace->rowCount(), 2);
+        QCOMPARE(workspace->activeIndex(), 1);
+        workspace->removeTab(0);
+        QCOMPARE(workspace->activeIndex(), 0);
+    }
+
+    void tabsKeepIndependentDraftsAndUndoHistory() {
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        QScopedPointer<QObject> window(component.create());
+        QVERIFY(window);
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        auto *first=findInWindow<QObject *>(&*window,"sourceEditor");
+        QVERIFY(first);
+        first->setProperty("text", "first draft");
+        QMetaObject::invokeMethod(first,"insert",Q_ARG(int,11),Q_ARG(QString,QString("!")));
+        workspace->newTab();
+        QCOMPARE(workspace->rowCount(),2);
+        auto *secondBackend=workspace->activeBackend();
+        QVERIFY(secondBackend!=&backend);
+        QVERIFY(secondBackend->m_document);
+        QCOMPARE(secondBackend->m_document->toPlainText(),QString());
+        secondBackend->replaceRange(0,0,"second draft");
+        workspace->setActiveIndex(0);
+        QCOMPARE(first->property("text").toString(),QString("first draft!"));
+        QMetaObject::invokeMethod(first,"undo");
+        QCOMPARE(first->property("text").toString(),QString("first draft"));
+        QCOMPARE(secondBackend->m_document->toPlainText(),QString("second draft"));
+        backend.discardRecovery(); secondBackend->discardRecovery();
+    }
+
+    void closingATabConfirmsBeforeDiscardingItsDraft() {
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window=qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->show();
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->newTab();
+        auto *second=workspace->activeBackend();
+        second->replaceRange(0,0,"Do not lose this draft");
+        QVERIFY(second->modified());
+        QVERIFY(QMetaObject::invokeMethod(window,"requestTabClose",Q_ARG(QVariant,1)));
+        QCOMPARE(workspace->rowCount(),2);
+        auto *repeater=findInWindow<QObject *>(window,"documents");
+        QVERIFY(repeater);
+        QQuickItem *pane=nullptr;
+        QVERIFY(QMetaObject::invokeMethod(repeater,"itemAt",Q_RETURN_ARG(QQuickItem*,pane),Q_ARG(int,1)));
+        QVERIFY(pane);
+        auto *dialog=pane->findChild<QObject *>("unsavedChangesDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog,"cancelRequested"));
+        QVERIFY(QMetaObject::invokeMethod(dialog,"close"));
+        QCOMPARE(workspace->rowCount(),2);
+        QCOMPARE(second->m_document->toPlainText(),QString("Do not lose this draft"));
+        QVERIFY(QMetaObject::invokeMethod(window,"requestTabClose",Q_ARG(QVariant,1)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog,"discardRequested"));
+        QTRY_COMPARE(workspace->rowCount(),1);
+        QCOMPARE(workspace->activeBackend(),&backend);
+    }
+
+    void markdownToolbarPrefixesWholeLinesInOneUndoStep() {
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        QScopedPointer<QObject> window(component.create());
+        QVERIFY(window);
+        auto *editor=findInWindow<QObject *>(&*window,"sourceEditor");
+        auto *pane=findInWindow<QObject *>(&*window,"documentPane");
+        QVERIFY(editor && pane);
+        editor->setProperty("text","a note\nanother line");
+        QMetaObject::invokeMethod(editor,"select",Q_ARG(int,0),Q_ARG(int,19));
+        QVERIFY(QMetaObject::invokeMethod(pane,"prefixLines",Q_ARG(QVariant,QString("- [ ] "))));
+        QCOMPARE(editor->property("text").toString(),QString("- [ ] a note\n- [ ] another line"));
+        QMetaObject::invokeMethod(editor,"undo");
+        QCOMPARE(editor->property("text").toString(),QString("a note\nanother line"));
+        backend.discardRecovery();
+    }
+
+    void workspaceScreenshot() {
+        if (qEnvironmentVariableIsEmpty("OMAWRITE_SCREENSHOT")) QSKIP("Optional visual review capture");
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Welcome.md"), "# Your notes, together\n\nA calm place to write, plan, and keep ideas.\n\n## Today\n\n- [ ] Capture an idea\n- [ ] Plan the next step\n\nUse **bold**, *italic*, and `code` as you write.\n");
+        QDir(directory.path()).mkdir("Projects");
+        writeFile(directory.filePath("Projects/Ideas.md"), "# Ideas\n");
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window=qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(directory.path()));
+        workspace->toggleFolder(directory.filePath("Projects"));
+        workspace->openFile(QUrl::fromLocalFile(directory.filePath("Welcome.md")));
+        workspace->openFile(QUrl::fromLocalFile(directory.filePath("Projects/Ideas.md")));
+        workspace->setActiveIndex(1);
+        window->resize(1280,820); window->show();
+        QTest::qWait(400);
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("OMAWRITE_SCREENSHOT")));
+        QSettings().remove("workspace/folder");
+    }
+
+    void movingANoteRetainsItsDraftAndAutoSavesToTheNewPath() {
+        QTemporaryDir directory;
+        QDir(directory.path()).mkdir("Projects");
+        const QString oldPath=directory.filePath("note.md");
+        const QString newPath=directory.filePath("Projects/note.md");
+        writeFile(oldPath,"original");
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        QVERIFY(editor);
+        backend.open(QUrl::fromLocalFile(oldPath));
+        backend.holdAutoSave(true);
+        backend.replaceRange(0,8,"edited draft");
+        QVERIFY(backend.editorTextChanged());
+        QVERIFY(backend.modified());
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(directory.path()));
+        QVERIFY(workspace->moveFile(oldPath,directory.filePath("Projects")));
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QCOMPARE(backend.fileUrl(),QUrl::fromLocalFile(newPath));
+        QCOMPARE(editor->property("text").toString(),QString("edited draft"));
+        QVERIFY(backend.modified());
+        QCOMPARE(readFile(newPath),QByteArray("original"));
+        backend.holdAutoSave(false);
+        QTRY_COMPARE(readFile(newPath),QByteArray("edited draft"));
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QVERIFY(workspace->moveFile(newPath,directory.path()));
+        QCOMPARE(backend.fileUrl(),QUrl::fromLocalFile(oldPath));
+        QSettings().remove("workspace/folder");
+    }
+
+    void movingANoteNeverOverwritesOrEscapesTheWorkspace() {
+        QTemporaryDir directory;
+        QTemporaryDir outside;
+        QDir(directory.path()).mkdir("Projects");
+        const QString original=directory.filePath("note.md");
+        const QString existing=directory.filePath("Projects/note.md");
+        writeFile(original,"source"); writeFile(existing,"keep this");
+        Backend backend;
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(directory.path()));
+        QVERIFY(!workspace->moveFile(original,directory.filePath("Projects")));
+        QCOMPARE(readFile(original),QByteArray("source"));
+        QCOMPARE(readFile(existing),QByteArray("keep this"));
+        QVERIFY(!workspace->moveFile(original,outside.path()));
+        QVERIFY(QFile::link(outside.path(),directory.filePath("outside")));
+        QVERIFY(!workspace->moveFile(original,directory.filePath("outside")));
+        const QString external=outside.filePath("external.md"); writeFile(external,"outside");
+        QVERIFY(!workspace->moveFile(external,directory.path()));
+        QVERIFY(workspace->moveFile(original,directory.path()));
+        QSettings().remove("workspace/folder");
+    }
+
+    void draggingANoteIntoAFolderMovesItOnDisk() {
+        QTemporaryDir directory;
+        QDir(directory.path()).mkdir("Projects");
+        const QString original=directory.filePath("note.md");
+        const QString moved=directory.filePath("Projects/note.md");
+        writeFile(original,"a note");
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        QQmlComponent component(&engine,QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(),qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window=qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        auto *workspace=qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(directory.path()));
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTest::qWait(100);
+        auto *source=findInWindow<QQuickItem *>(window,"fileRow:note.md");
+        auto *target=findInWindow<QQuickItem *>(window,"fileRow:Projects");
+        QVERIFY(source && target);
+        const QPoint start=source->mapToScene(QPointF(source->width()/2,source->height()/2)).toPoint();
+        const QPoint end=target->mapToScene(QPointF(target->width()/2,target->height()/2)).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+        QTest::mouseMove(window,start+QPoint(30,0),50);
+        QTest::mouseMove(window,start+QPoint(40,0),50);
+        QTest::mouseMove(window,end,100);
+        QTest::qWait(100);
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end);
+        QTRY_VERIFY(QFileInfo::exists(moved));
+        QVERIFY(!QFileInfo::exists(original));
+        QTest::qWait(150);
+        source=findInWindow<QQuickItem *>(window,"fileRow:note.md");
+        target=findInWindow<QQuickItem *>(window,"rootFolderButton");
+        QVERIFY(source && target);
+        const QPoint nested=source->mapToScene(QPointF(source->width()/2,source->height()/2)).toPoint();
+        const QPoint root=target->mapToScene(QPointF(target->width()/2,target->height()/2)).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,nested);
+        QTest::mouseMove(window,nested+QPoint(30,0),50);
+        QTest::mouseMove(window,nested+QPoint(40,0),50);
+        QTest::mouseMove(window,root,100);
+        QTest::qWait(100);
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,root);
+        QTRY_VERIFY(QFileInfo::exists(original));
+        QVERIFY(!QFileInfo::exists(moved));
+        QSettings().remove("workspace/folder");
     }
 
     void countsWords() {
@@ -257,7 +516,7 @@ private slots:
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         editor->setProperty("text", QStringLiteral("hello world"));
@@ -282,7 +541,7 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         auto *quickDocument = qobject_cast<QQuickTextDocument *>(
             editor->property("textDocument").value<QObject *>());
@@ -329,15 +588,15 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *searchField = window->findChild<QObject *>(QStringLiteral("searchField"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *searchField = findInWindow<QObject *>(&*window, QStringLiteral("searchField"));
         QVERIFY(editor);
         QVERIFY(searchField);
 
         editor->setProperty("text", QStringLiteral("foo bar foo"));
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         searchField->setProperty("text", QStringLiteral("foo"));
-        QMetaObject::invokeMethod(window, "flushSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "flushSearch");
         QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("foo"));
 
         // Back in the text, typing goes where the caret is.
@@ -346,7 +605,7 @@ private slots:
         QTest::keyClick(window, 'x');
         QTest::keyClick(window, 'y');
         QCOMPARE(editor->property("text").toString(), QStringLiteral("foo barxy foo"));
-        QCOMPARE(window->property("searchMatches").toList().size(), 2);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 2);
 
         // The current match's highlight leaves its old block even when text
         // above it is deleted.
@@ -364,32 +623,32 @@ private slots:
         };
         editor->setProperty("text", QStringLiteral("long text\nfoo\nfoo"));
         searchField->setProperty("text", QStringLiteral("x"));
-        QMetaObject::invokeMethod(window, "flushSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "flushSearch");
         searchField->setProperty("text", QStringLiteral("foo"));
-        QMetaObject::invokeMethod(window, "flushSearch");
-        QMetaObject::invokeMethod(window, "moveSearch", Q_ARG(QVariant, 1));
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "flushSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "moveSearch", Q_ARG(QVariant, 1));
         const QColor current = matchBackground(2);
         const QColor other = matchBackground(1);
         QVERIFY(current.isValid() && other.isValid() && current != other);
         QMetaObject::invokeMethod(editor, "remove", Q_ARG(int, 0), Q_ARG(int, 10));
-        QCOMPARE(window->property("searchMatches").toList().size(), 2);
-        QCOMPARE(window->property("searchMatchIndex").toInt(), 0);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 2);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatchIndex").toInt(), 0);
         QCOMPARE(matchBackground(0), current);
         QCOMPARE(matchBackground(1), other);
 
         // Nor does it stay behind when another match moves into its offset.
         editor->setProperty("text", QStringLiteral("foo\nab\nfoo"));
-        QMetaObject::invokeMethod(window, "moveSearch", Q_ARG(QVariant, 1));
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "moveSearch", Q_ARG(QVariant, 1));
         QCOMPARE(matchBackground(2), current);
         QMetaObject::invokeMethod(editor, "insert", Q_ARG(int, 0), Q_ARG(QString, QStringLiteral("abcdefg")));
-        QCOMPARE(window->property("searchMatches").toList().first().toInt(), 7);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().first().toInt(), 7);
         QCOMPARE(matchBackground(2), other);
 
         // Matches are found where the highlighter finds them, even past a
         // character whose lowercase is longer.
         editor->setProperty("text", QString::fromUtf8("\xC4\xB0 ab"));
         searchField->setProperty("text", QStringLiteral("ab"));
-        QMetaObject::invokeMethod(window, "flushSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "flushSearch");
         QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("ab"));
     }
 
@@ -407,11 +666,11 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *searchField = window->findChild<QObject *>(QStringLiteral("searchField"));
-        QObject *replaceField = window->findChild<QObject *>(QStringLiteral("replaceField"));
-        QObject *replaceButton = window->findChild<QObject *>(QStringLiteral("replaceButton"));
-        QObject *replaceAllButton = window->findChild<QObject *>(QStringLiteral("replaceAllButton"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *searchField = findInWindow<QObject *>(&*window, QStringLiteral("searchField"));
+        QObject *replaceField = findInWindow<QObject *>(&*window, QStringLiteral("replaceField"));
+        QObject *replaceButton = findInWindow<QObject *>(&*window, QStringLiteral("replaceButton"));
+        QObject *replaceAllButton = findInWindow<QObject *>(&*window, QStringLiteral("replaceAllButton"));
         QVERIFY(editor && searchField && replaceField && replaceButton && replaceAllButton);
 
         editor->setProperty("text", QStringLiteral("foo foo foo"));
@@ -450,7 +709,7 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         editor->setProperty("text", QStringLiteral("one two"));
@@ -517,10 +776,10 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *searchField = window->findChild<QObject *>(QStringLiteral("searchField"));
-        QObject *replaceField = window->findChild<QObject *>(QStringLiteral("replaceField"));
-        QObject *replaceAllButton = window->findChild<QObject *>(QStringLiteral("replaceAllButton"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *searchField = findInWindow<QObject *>(&*window, QStringLiteral("searchField"));
+        QObject *replaceField = findInWindow<QObject *>(&*window, QStringLiteral("replaceField"));
+        QObject *replaceAllButton = findInWindow<QObject *>(&*window, QStringLiteral("replaceAllButton"));
         QVERIFY(editor && searchField && replaceField && replaceAllButton);
 
         // Typing does not search until it pauses.
@@ -528,14 +787,14 @@ private slots:
         QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
         searchField->setProperty("text", QStringLiteral("f"));
         searchField->setProperty("text", QStringLiteral("fo"));
-        QCOMPARE(window->property("searchMatches").toList().size(), 0);
-        QTRY_COMPARE(window->property("searchMatches").toList().size(), 2);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 0);
+        QTRY_COMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 2);
         QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("fo"));
 
         // Return before the pause lands on the new query's first match.
         searchField->setProperty("text", QStringLiteral("bar"));
-        QMetaObject::invokeMethod(window, "moveSearch", Q_ARG(QVariant, 1));
-        QCOMPARE(window->property("searchMatchIndex").toInt(), 0);
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "moveSearch", Q_ARG(QVariant, 1));
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatchIndex").toInt(), 0);
         QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("bar"));
 
         // Replace All before the pause replaces the new query's matches.
@@ -546,7 +805,7 @@ private slots:
 
         // Closing the bar drops a search still waiting for the pause.
         searchField->setProperty("text", QStringLiteral("bar"));
-        QMetaObject::invokeMethod(window, "closeSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "closeSearch");
         QTest::qWait(300);
         QCOMPARE(editor->property("selectedText").toString(), QString());
     }
@@ -565,36 +824,36 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *searchField = window->findChild<QObject *>(QStringLiteral("searchField"));
-        QObject *replaceField = window->findChild<QObject *>(QStringLiteral("replaceField"));
-        QObject *replaceAllButton = window->findChild<QObject *>(QStringLiteral("replaceAllButton"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *searchField = findInWindow<QObject *>(&*window, QStringLiteral("searchField"));
+        QObject *replaceField = findInWindow<QObject *>(&*window, QStringLiteral("replaceField"));
+        QObject *replaceAllButton = findInWindow<QObject *>(&*window, QStringLiteral("replaceAllButton"));
         QVERIFY(editor && searchField && replaceField && replaceAllButton);
 
         editor->setProperty("text", QStringLiteral("foo bar foo"));
         QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
         searchField->setProperty("text", QStringLiteral("foo"));
-        QTRY_COMPARE(window->property("searchMatches").toList().size(), 2);
+        QTRY_COMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 2);
 
         // A query changed just before closing the bar is searched on reopening,
         // so Replace All does not cut at the old query's matches.
         searchField->setProperty("text", QStringLiteral("o"));
-        QMetaObject::invokeMethod(window, "closeSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "closeSearch");
         QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
         replaceField->setProperty("text", QStringLiteral("x"));
         QMetaObject::invokeMethod(replaceAllButton, "clicked");
         QCOMPARE(editor->property("text").toString(), QStringLiteral("fxx bar fxx"));
 
         // Edits made while the bar was closed are searched on reopening too.
-        QMetaObject::invokeMethod(window, "closeSearch");
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "closeSearch");
         editor->setProperty("text", QStringLiteral("a bar"));
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         searchField->setProperty("text", QStringLiteral("bar"));
-        QTRY_COMPARE(window->property("searchMatches").toList().size(), 1);
-        QMetaObject::invokeMethod(window, "closeSearch");
+        QTRY_COMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 1);
+        QMetaObject::invokeMethod(findInWindow<QObject *>(&*window, "documentPane"), "closeSearch");
         editor->setProperty("text", QStringLiteral("bar bar bar"));
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
-        QCOMPARE(window->property("searchMatches").toList().size(), 3);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("searchMatches").toList().size(), 3);
     }
 
     void reachesAndLeavesTheReplaceFieldFromTheKeyboard() {
@@ -611,21 +870,21 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *replaceField = window->findChild<QObject *>(QStringLiteral("replaceField"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *replaceField = findInWindow<QObject *>(&*window, QStringLiteral("replaceField"));
         QVERIFY(editor && replaceField);
 
         QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
         QTest::keyClick(window, Qt::Key_Tab);
         QTRY_VERIFY(replaceField->property("activeFocus").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
-        QVERIFY(!window->property("searchOpen").toBool());
+        QVERIFY(!findInWindow<QObject *>(&*window, "documentPane")->property("searchOpen").toBool());
 
         // Escape closes the bar from the Replace field itself too.
         QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
         QMetaObject::invokeMethod(replaceField, "forceActiveFocus");
         QTest::keyClick(window, Qt::Key_Escape);
-        QVERIFY(!window->property("searchOpen").toBool());
+        QVERIFY(!findInWindow<QObject *>(&*window, "documentPane")->property("searchOpen").toBool());
 
         // A link inserted from the find bar puts the writer back in the text.
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
@@ -647,13 +906,13 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *dialog = window->findChild<QObject *>(QStringLiteral("unsavedChangesDialog"));
+        QObject *dialog = findInWindow<QObject *>(&*window, QStringLiteral("unsavedChangesDialog"));
         QVERIFY(dialog);
 
         QMetaObject::invokeMethod(dialog, "open");
         QTRY_VERIFY(dialog->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
-        QVERIFY(!window->property("searchOpen").toBool());
+        QVERIFY(!findInWindow<QObject *>(&*window, "documentPane")->property("searchOpen").toBool());
         QMetaObject::invokeMethod(dialog, "close");
     }
 
@@ -671,8 +930,8 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        auto *button = window->findChild<QQuickItem *>(QStringLiteral("fontButton"));
-        QObject *picker = window->findChild<QObject *>(QStringLiteral("fontPicker"));
+        auto *button = findInWindow<QQuickItem *>(&*window, QStringLiteral("fontButton"));
+        QObject *picker = findInWindow<QObject *>(&*window, QStringLiteral("fontPicker"));
         QVERIFY(button && picker);
 
         const QPoint center = button->mapToScene(
@@ -697,7 +956,7 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         // Backticks that open no fence leave the paragraphs below as prose.
@@ -741,7 +1000,7 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QMetaObject::invokeMethod(editor, "forceActiveFocus");
 
@@ -816,7 +1075,7 @@ private slots:
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         // Sets the text, selects [from, to), toggles, and returns the text.
@@ -898,7 +1157,7 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         editor->setProperty("text", QStringLiteral("see [label](https://example.com)\nplain"));
 
@@ -973,7 +1232,7 @@ private slots:
         QVERIFY2(window, qPrintable(component.errorString()));
 
         QObject *tooltipText =
-            window->findChild<QObject *>(QStringLiteral("linkTooltipText"));
+            findInWindow<QObject *>(&*window, QStringLiteral("linkTooltipText"));
         QVERIFY(tooltipText);
 
         // A destination Qt would mistake for HTML must still read as itself.
@@ -1566,7 +1825,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QCOMPARE(editor->property("selectionColor").value<QColor>(), QColor("#445566"));
         QCOMPARE(editor->property("selectedTextColor").value<QColor>(), QColor("#fafafa"));
@@ -1756,7 +2015,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         const auto setText = [&](const QString &value) {
@@ -1823,7 +2082,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
 
         const auto step = [&](const QString &text, int from, int direction) {
@@ -1865,12 +2124,12 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QVERIFY(window->findChild<QObject *>(QStringLiteral("sourceEditor")));
-        QVERIFY(!window->findChild<QObject *>(QStringLiteral("renderedPreview")));
-        QVERIFY(!window->findChild<QObject *>(QStringLiteral("modeToggle")));
+        QVERIFY(findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor")));
+        QVERIFY(!findInWindow<QObject *>(&*window, QStringLiteral("renderedPreview")));
+        QVERIFY(!findInWindow<QObject *>(&*window, QStringLiteral("modeToggle")));
 
-        QObject *saveButton = window->findChild<QObject *>(QStringLiteral("saveButton"));
-        QObject *openButton = window->findChild<QObject *>(QStringLiteral("openButton"));
+        QObject *saveButton = findInWindow<QObject *>(&*window, QStringLiteral("saveButton"));
+        QObject *openButton = findInWindow<QObject *>(&*window, QStringLiteral("openButton"));
         QVERIFY(saveButton);
         QVERIFY(openButton);
 
@@ -1895,7 +2154,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         editor->setProperty("text", QStringLiteral("# Title\n\nFirst **bold**.\n\nSecond."));
         backend.copyAsHtml();
@@ -1929,8 +2188,8 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
-        QObject *linger = window->findChild<QObject *>(QStringLiteral("scrollLinger"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
+        QObject *linger = findInWindow<QObject *>(&*window, QStringLiteral("scrollLinger"));
         QVERIFY(editor);
         QVERIFY(linger);
 
@@ -1971,7 +2230,7 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QMetaObject::invokeMethod(editor, "forceActiveFocus");
         QVERIFY(editor->property("activeFocus").toBool());
@@ -2047,7 +2306,7 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QMetaObject::invokeMethod(editor, "forceActiveFocus");
         QVERIFY(editor->property("activeFocus").toBool());
@@ -2195,7 +2454,7 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QMetaObject::invokeMethod(editor, "forceActiveFocus");
         QVERIFY(editor->property("activeFocus").toBool());
@@ -2417,17 +2676,17 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 20);
 
         // `omarchy display text size 16` sets the GNOME factor to 16/12.
         backend.setDesktopTextScale(16.0 / 12.0);
-        QCOMPARE(window->property("editorFontPixelSize").toInt(), 27);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 27);
         QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 27);
 
         backend.setDesktopTextScale(9.0 / 12.0);
-        QCOMPARE(window->property("editorFontPixelSize").toInt(), 15);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 15);
         QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 15);
     }
 
@@ -2481,7 +2740,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *scroll = window->findChild<QObject *>(QStringLiteral("editorScroll"));
+        QObject *scroll = findInWindow<QObject *>(&*window, QStringLiteral("editorScroll"));
         QVERIFY(scroll);
 
         const auto scrollBy = [scroll](int angle, int pixels) {
@@ -2551,7 +2810,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
         QObject *viewport = editor->parent();
         QVERIFY(viewport);
@@ -2590,7 +2849,7 @@ private slots:
         QScopedPointer<QObject> window(component.create());
         QVERIFY2(window, qPrintable(component.errorString()));
 
-        QObject *dialog = window->findChild<QObject *>(QStringLiteral("shortcutsDialog"));
+        QObject *dialog = findInWindow<QObject *>(&*window, QStringLiteral("shortcutsDialog"));
         QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
         QTRY_VERIFY(dialog->property("opened").toBool());
@@ -2629,7 +2888,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(window));
         window->requestActivate();
         QTRY_VERIFY(window->isActive());
-        QObject *dialog = window->findChild<QObject *>(QStringLiteral("shortcutsDialog"));
+        QObject *dialog = findInWindow<QObject *>(&*window, QStringLiteral("shortcutsDialog"));
         QVERIFY(dialog);
 
         // All aliases open the dialog, and Escape closes it without changing text size.
@@ -2993,15 +3252,15 @@ private slots:
         QVERIFY2(window, qPrintable(component.errorString()));
 
         // The writer chose Save in the close prompt, and the save failed.
-        window->setProperty("pendingAction", QStringLiteral("close"));
-        window->setProperty("awaitingPendingSave", true);
+        findInWindow<QObject *>(&*window, "documentPane")->setProperty("pendingAction", QStringLiteral("close"));
+        findInWindow<QObject *>(&*window, "documentPane")->setProperty("awaitingPendingSave", true);
         QSignalSpy failedSpy(&backend, &Backend::saveFailed);
         backend.saveAs(QUrl::fromLocalFile(QStringLiteral("/nonexistent-dir/x.md")));
         QCOMPARE(failedSpy.count(), 1);
 
         // A later save, such as an auto-save, must not close the window.
-        QCOMPARE(window->property("pendingAction").toString(), QString());
-        QVERIFY(!window->property("awaitingPendingSave").toBool());
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("pendingAction").toString(), QString());
+        QVERIFY(!findInWindow<QObject *>(&*window, "documentPane")->property("awaitingPendingSave").toBool());
     }
 
     void savesInAFolderItCannotWriteNewFilesIn() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QWindow>
 #include <QPointer>
 #include <QByteArray>
 #include <QFileSystemWatcher>
@@ -40,6 +41,8 @@ public:
     ~Backend() override;
 
     void setParentWindow(QWindow *window);
+    QWindow *parentWindow() const { return m_parentWindow.data(); }
+    Q_INVOKABLE QObject *workspace();
 
     QUrl fileUrl() const { return m_fileUrl; }
     QString fileName() const;
@@ -118,6 +121,7 @@ signals:
 
 private:
     friend class OmawriteTest;
+    friend class Workspace;
 
     void loadDocumentText(const QString &text);
     qreal steppedTextZoom(int direction) const;
@@ -150,6 +154,7 @@ private:
     void loadOmarchyTheme();
     void watchOmarchyTheme();
 
+    QObject *m_workspace = nullptr;
     QUrl m_fileUrl;
     bool m_modified = false;
     QString m_status;
