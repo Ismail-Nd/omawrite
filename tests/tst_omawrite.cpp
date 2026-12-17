@@ -30,6 +30,7 @@
 #include "backend.h"
 #include "blockdecorations.h"
 #include "tableeditor.h"
+#include "embedlayout.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
@@ -273,6 +274,7 @@ private slots:
     void initTestCase() {
         qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
         qmlRegisterType<TableEditor>("Omawrite.Editor", 1, 0, "TableEditor");
+        qmlRegisterType<EmbedLayout>("Omawrite.Editor", 1, 0, "EmbedLayout");
         qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();
