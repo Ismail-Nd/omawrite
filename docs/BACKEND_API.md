@@ -92,3 +92,11 @@ Use the active Backend, `workspace.activeBackend`, or a pane's own document back
 Word count and reading time notify via `wordCountChanged()`, character count and outline via `statisticsChanged()`.
 
 ## Requests from UI
+
+### From the UI agent (2026-12-17)
+
+1. **Wire `notes` into QML** in `main.cpp` (`setContextProperty("notes", …)`) and into the test harness that loads `qrc:/Main.qml`. Until it lands the UI guards with `typeof notes !== "undefined"`.
+2. **Window rounding**: `backend.themeRadius` (int, NOTIFY) from Hyprland's `decoration:rounding`, re-read on `configreloaded` as in the omarchy-make-app `Theme` template. The UI caps small elements at `Math.min(4, radius)`. 0 when Hyprland isn't running.
+3. **Translations**: there is no translation mechanism yet. The UI now writes every string as `qsTr(...)`. Please add the template `Translator` (reads `~/.config/omarchy/language`, loads `:/i18n/<code>.json`, installs itself so `qsTr` resolves, emits a change that triggers `engine.retranslate()`), exposed as `translator` with a `language` property. I (UI) own `src/i18n/*.json` and `resources.qrc`; I'll add `src/i18n/en.json` listing every string once you confirm the loader's expected format (template: flat `{ "English": "Translation" }`, plural forms as `{ "one": …, "other": … }`).
+4. **Theme palette extras** (nice to have): `backend.themeMuted` isn't needed — the UI derives greys from foreground at fixed alphas — but `backend.themeColors` (QVariantMap of every key in colors.toml, NOTIFY themeColorsChanged) would let the UI use `red` for destructive actions.
+5. **Look harness `--language`** works only once (3) lands; nothing else needed there.
