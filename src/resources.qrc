@@ -48,6 +48,12 @@
         <file alias="icons/heading1.svg">icons/heading1.svg</file>
         <file alias="icons/heading2.svg">icons/heading2.svg</file>
         <file alias="icons/italic.svg">icons/italic.svg</file>
+        <file alias="icons/divider.svg">icons/divider.svg</file>
+        <file alias="icons/heading3.svg">icons/heading3.svg</file>
+        <file alias="icons/image.svg">icons/image.svg</file>
+        <file alias="icons/list-numbered.svg">icons/list-numbered.svg</file>
+        <file alias="icons/quote.svg">icons/quote.svg</file>
+        <file alias="icons/table.svg">icons/table.svg</file>
         <file alias="icons/keyboard.svg">icons/keyboard.svg</file>
         <file alias="icons/link.svg">icons/link.svg</file>
         <file alias="icons/list.svg">icons/list.svg</file>

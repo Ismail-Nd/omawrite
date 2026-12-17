@@ -133,6 +133,11 @@ the catalogs are checked by the tests; changing the form is a separate, catalog-
 change. The find bar's buttons gained tooltips from strings the catalogs already have
 ("Previous Match in Find", "Next Match in Find", "Close Find").
 
+For the editor's / menu, which another change is building, the set also has
+`heading3` (`heading-03`), `list-numbered` (`left-to-right-list-number`), `quote`
+(`left-to-right-block-quote`), `table` (`table`), `divider` (`solid-line-01`) and
+`image` (`image-01`), shown at 16 like the other rows.
+
 The canvas glyphs `link-back`, `info`, `outline-list` and `sort` had no users and were
 dropped.
 
