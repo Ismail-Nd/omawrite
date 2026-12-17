@@ -32,6 +32,21 @@ Popup {
             pending.restart()
         }
     }
+    // The original inspector exposes a model on each backlink row but
+    // has no hover signal. Newer cards can call track directly.
+    function trackBacklink(panel, point) {
+        const pos = point.position
+        let child = panel
+        while (child) {
+            const local = panel.mapToItem(child, pos.x, pos.y)
+            if (child.model && child.model.path) {
+                track(panel, pos.x, pos.y, child.model.path, 0, point.modifiers, 400)
+                return
+            }
+            child = child.childAt(local.x, local.y)
+        }
+        leave(panel)
+    }
     function leave(item) {
         if (origin !== item) return
         pending.stop()
@@ -89,6 +104,7 @@ Popup {
             }
         }
         Loader {
+            id: contents
             anchors.fill: parent
             active: popup.page !== null && !!popup.host.activePane
             sourceComponent: ReadView {
@@ -103,7 +119,18 @@ Popup {
             y: popup.ui.gap12
             color: popup.ui.accent
         }
-        TapHandler { onTapped: popup.visit() }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: popup.visit()
+            onWheel: wheel => {
+                const view = contents.item
+                if (!view) return
+                const dy = wheel.pixelDelta.y || wheel.angleDelta.y / 120 * popup.ui.s(60)
+                view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, view.contentY - dy))
+                wheel.accepted = true
+            }
+        }
         OutlineIconButton {
             anchors.top: parent.top
             anchors.right: parent.right

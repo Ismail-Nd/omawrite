@@ -609,6 +609,11 @@ ApplicationWindow {
         InspectorPanel {
             id: inspector
             objectName: "inspector"
+            HoverHandler {
+                enabled: "backlinksOpen" in inspector
+                onPointChanged: if (hovered) preview.trackBacklink(inspector, point)
+                onHoveredChanged: if (!hovered) preview.leave(inspector)
+            }
             ui: theme
             current: window.current
             library: window.library
