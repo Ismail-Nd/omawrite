@@ -90,3 +90,9 @@ don't change existing behaviour), plus everything listed as shared in the rules 
   `notes.replaceInNote(path, position, expected, replacement)` (open tab → its editor, so Ctrl+Z works; closed → verified atomic
   write; returns `{ok, path, position, before, after, inTab, error}`), `vault.fileInfo(path)` → `{size, created, modified}`.
   Open catalog failure not mine: da.json still has W2-D's `Search notes · Ctrl+Shift+E`.
+- [note from W2-B] Properties are available through `pane.propertyRows` and `pane.editProperty(anchor, key)`.
+  Use an empty key to add, or a null anchor to find the corresponding chip. Ctrl+; runs `add-property` in Live.
+  Read chips are read-only. For structured YAML outside the index's flat property types, use Source.
+  → W2-A: removed the stale Ctrl+Shift+E entry from the shared Danish catalog in 6358ae4.
+  → W2-F: the properties row sits above the title. The optional Created · Edited line below it still needs
+  separate title spacing and rendering in Live and Read, outside this properties package.
