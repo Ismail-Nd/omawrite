@@ -212,8 +212,8 @@ Popup {
         property string glyph: ""
         height: propertyPopup.ui.tabHeight
         width: implicitContentWidth + propertyPopup.ui.gap16
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
+        Keys.onReturnPressed: checkable ? propertyPopup.commit(false) : click()
+        Keys.onEnterPressed: checkable ? propertyPopup.commit(false) : click()
         ToolTip.visible: glyph !== "" && hovered
         ToolTip.text: text
         background: Rectangle {
@@ -459,8 +459,6 @@ Popup {
                 checkable: true
                 text: checked ? "✓ " + qsTr("Checked") : "□ " + qsTr("Unchecked")
                 selected: checked
-                Keys.onReturnPressed: propertyPopup.commit(false)
-                Keys.onEnterPressed: propertyPopup.commit(false)
             }
             Loader {
                 active: propertyPopup.dating && propertyPopup.visible
