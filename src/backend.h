@@ -33,6 +33,8 @@ class Backend : public QObject {
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
     Q_PROPERTY(QString themeBackground READ themeBackground NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeForeground READ themeForeground NOTIFY themeColorsChanged)
+    Q_PROPERTY(QVariantMap themeColors READ themeColors NOTIFY themeColorsChanged)
+    Q_PROPERTY(int themeRadius READ themeRadius NOTIFY themeRadiusChanged)
     Q_PROPERTY(QString themeAccent READ themeAccent NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeSelection READ themeSelection NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeSelectionForeground READ themeSelectionForeground NOTIFY themeColorsChanged)
@@ -63,6 +65,9 @@ public:
     void setDesktopTextScale(qreal textScale);
     QString themeBackground() const { return m_themeBackground; }
     QString themeForeground() const { return m_themeForeground; }
+    QVariantMap themeColors() const { return m_themeColors; }
+    int themeRadius() const { return m_themeRadius; }
+    void setThemeRadius(int radius);
     QString themeAccent() const { return m_themeAccent; }
     QString themeSelection() const { return m_themeSelection; }
     QString themeCodeBackground() const { return m_themeCodeBackground; }
@@ -119,6 +124,7 @@ signals:
     void darkModeChanged();
     void textScaleChanged();
     void themeColorsChanged();
+    void themeRadiusChanged();
     void editorFontChanged();
     void saveFailed();
     void openDialogRequested();
@@ -207,6 +213,8 @@ private:
     QString m_recoveryPath;
     std::unique_ptr<QLockFile> m_recoveryLock;
 
+    int m_themeRadius = 0;
+    QVariantMap m_themeColors;
     QString m_themeBackground;
     QString m_themeForeground;
     QString m_themeAccent;

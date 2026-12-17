@@ -15,6 +15,7 @@
 #include "backend.h"
 #include "cli.h"
 #include "systemtheme.h"
+#include "translator.h"
 
 #define OMAWRITE_VERSION "0.7.2"
 
@@ -46,8 +47,11 @@ int main(int argc, char *argv[]) {
 
     QQuickStyle::setStyle(QStringLiteral("Material"));
 
+    Translator translator;
+    app.installTranslator(&translator);
     Backend backend(&app);
     SystemTheme systemTheme(&app);
+    QObject::connect(&systemTheme, &SystemTheme::radiusChanged, &backend, &Backend::setThemeRadius);
     backend.setDarkMode(systemTheme.darkMode());
     QObject::connect(&systemTheme, &SystemTheme::darkModeChanged, &backend,
                      &Backend::setDarkMode);
@@ -76,6 +80,8 @@ int main(int argc, char *argv[]) {
     });
 
     QQmlApplicationEngine engine;
+    QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+    engine.rootContext()->setContextProperty("translator", &translator);
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
                      [](const QList<QQmlError> &warnings) {
         for (const QQmlError &warning : warnings)

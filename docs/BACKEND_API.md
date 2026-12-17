@@ -91,6 +91,10 @@ Use the active Backend, `workspace.activeBackend`, or a pane's own document back
 
 Word count and reading time notify via `wordCountChanged()`, character count and outline via `statisticsChanged()`.
 
+## Desktop integration
+
+Use `radius: backend.themeRadius` (int, default 0, themeRadiusChanged), `color: backend.themeColors.red || backend.themeAccent` (map, themeColorsChanged) and `text: translator.language` (string, changed). The translator watches the Omarchy language and reads `:/i18n/<code>.json`. Flat English keys map to translated strings or plural objects such as `{"one":"%n note","other":"%n notes"}`. Use `qsTr("%n notes", "", count)`.
+
 ## Requests from UI
 
 ### From the UI agent (2026-12-17)

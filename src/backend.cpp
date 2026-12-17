@@ -1070,7 +1070,15 @@ QString Backend::tomlValue(const QString &text) {
     return close < 0 ? value : value.mid(1, close - 1);
 }
 
+void Backend::setThemeRadius(int radius) {
+    if (radius == m_themeRadius)
+        return;
+    m_themeRadius = radius;
+    emit themeRadiusChanged();
+}
+
 void Backend::loadOmarchyTheme() {
+    QVariantMap palette;
     const QString colorsPath = QDir::homePath()
         + QStringLiteral("/.local/state/omarchy/current/theme/colors.toml");
     QString themeMode;
@@ -1097,6 +1105,8 @@ void Backend::loadOmarchyTheme() {
             const QString key = line.left(equals).trimmed();
             const QString value = tomlValue(line.mid(equals + 1));
 
+            if (QColor(value).isValid())
+                palette.insert(key, value);
             if (key == QStringLiteral("mode"))
                 themeMode = value;
             else if (key == QStringLiteral("background"))
@@ -1181,8 +1191,10 @@ void Backend::loadOmarchyTheme() {
     const QStringList colors{m_themeBackground, m_themeForeground, m_themeAccent,
                              m_themeSelection, m_themeSelectionForeground,
                              m_themeCodeBackground};
-    if (colors != previousColors)
+    if (colors != previousColors || m_themeColors != palette) {
+        m_themeColors = palette;
         emit themeColorsChanged();
+    }
 }
 
 void Backend::watchOmarchyTheme() {
