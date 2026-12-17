@@ -176,6 +176,7 @@ Item {
         { id: "choose-folder", group: "vault", icon: "folder", title: qsTr("Choose notes folder…"), keys: ["Ctrl+Shift+O"], owner: "main" },
         { id: "new-window", group: "vault", icon: "window", title: qsTr("New window"), keys: ["Ctrl+Shift+N"], owner: "main" },
         { id: "settings", group: "vault", icon: "settings", title: qsTr("Settings"), keys: ["Ctrl+,"], owner: "registry" },
+        { id: "appearance", group: "view", icon: "settings", title: qsTr("Appearance"), keys: [], owner: "registry" },
         { id: "quit", group: "vault", icon: "quit", title: qsTr("Quit"), keys: ["Ctrl+Q"], owner: "main" }
     ]
 

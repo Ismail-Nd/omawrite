@@ -282,6 +282,7 @@ ApplicationWindow {
         case "copy-html": current.copyAsHtml(); break;
         case "font": settingsSheet.show("editor"); break;
         case "settings": settingsSheet.show(); break;
+        case "appearance": settingsSheet.show("appearance"); break;
         case "bigger": current.increaseTextSize(); break;
         case "smaller": current.decreaseTextSize(); break;
         case "reset-size": current.resetTextSize(); break;
