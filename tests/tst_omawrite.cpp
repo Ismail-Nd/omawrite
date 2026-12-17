@@ -1840,6 +1840,87 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void opensReadingImagesAndConfirmsWebLinks() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Images.md");
+        QImage image(80, 60, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(dir.filePath("a.png")));
+        writeFile(path, "# Photos\n\n![[a.png]]\n\n![](a.png)\n\n[Example](https://example.org)\n\n"
+                        "> [!note]- Expand\n> Hidden\n\n## Details\n\nEnd\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        auto *window = notes.window;
+        window->setProperty("viewMode", "read");
+        auto *body = findInWindow<QQuickItem *>(notes.pane(), "readText");
+        QVERIFY(body);
+        auto *quick = body->property("textDocument").value<QQuickTextDocument *>();
+        auto *doc = quick->textDocument();
+        const auto click = [&](const QString &text) {
+            const int pos = doc->toPlainText().indexOf(text);
+            QVERIFY(pos >= 0);
+            QRectF box;
+            QVERIFY(QMetaObject::invokeMethod(body, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, pos)));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              body->mapToScene(box.center() + QPointF(4, 0)).toPoint());
+        };
+        auto *box = findInWindow<QObject *>(notes.pane(), "readLightbox");
+        QVERIFY(box);
+        QTRY_COMPARE(doc->toPlainText().count(QChar::ObjectReplacementCharacter), 2);
+        click(QString(QChar::ObjectReplacementCharacter));
+        QTRY_VERIFY(box->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Right);
+        QTRY_COMPARE(box->property("index").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!box->property("visible").toBool());
+        click("Example");
+        auto *confirm = findInWindow<QObject *>(window, "externalLinkConfirmation");
+        QVERIFY(confirm);
+        QTRY_VERIFY(confirm->property("opened").toBool());
+        QCOMPARE(confirm->property("message").toString(), "https://example.org");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!confirm->property("visible").toBool());
+        QVERIFY(!doc->toPlainText().contains("Hidden"));
+        click("Expand");
+        QTRY_VERIFY(doc->toPlainText().contains("Hidden"));
+        MarkdownRenderer renderer;
+        const int at = notes.editor()->property("text").toString().indexOf("## Details");
+        QCOMPARE(renderer.anchorPosition(quick, "0-source-" + QString::number(at)), doc->toPlainText().indexOf("Details"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void previewsLiveAndSidebarNotes() {
+        QTemporaryDir dir;
+        const auto page = dir.filePath("Home.md");
+        const auto dest = dir.filePath("Lake.md");
+        writeFile(page, "Go to [[Lake]] today.\n");
+        writeFile(dest, "# Lake\n\nBoat trip\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(page));
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        auto *preview = findInWindow<QObject *>(notes.window, "hoverPreview");
+        QVERIFY(preview);
+        auto *source = notes.editor();
+        QRectF box;
+        QVERIFY(QMetaObject::invokeMethod(source, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, 9)));
+        QTest::mouseMove(notes.window, source->mapToScene(box.center() + QPointF(2, 0)).toPoint());
+        QTRY_VERIFY(preview->property("opened").toBool());
+        QCOMPARE(preview->property("path").toString(), dest);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!preview->property("visible").toBool());
+        auto *file = findInWindow<QQuickItem *>(notes.window, "fileRow:Lake.md");
+        QVERIFY(file);
+        QTest::mouseMove(notes.window, file->mapToScene(file->boundingRect().center()).toPoint());
+        QTRY_VERIFY(preview->property("opened").toBool());
+        QCOMPARE(preview->property("path").toString(), dest);
+        auto *target = findInWindow<QQuickItem *>(notes.window, "previewText");
+        QVERIFY(target);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          target->mapToScene(QPointF(16, 12)).toPoint());
+        QTRY_COMPARE(notes.currentPath(), dest);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void pastesImagesAndRendersBothImageForms() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Pictures.md");
