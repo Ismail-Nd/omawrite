@@ -40,6 +40,16 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   (2) a signal `void indexChanged();` in `signals:`; (3) `emit indexChanged();` in `NotesLibrary::rebuild()`'s done-callback
   right after `m_index = result.index;` (inside `if (scan)`), and once at the end of `switchRoot()` after `m_index.root = …`.
   Nothing else changes; `NoteIndex` stays implicitly shared, so the copy the vault keeps is cheap.
+  → landed in fef790a (W1-B); the `vault` context property reads it as of 63b19e7.
+
+### W1-D index interface (landed in 63b19e7)
+
+- `vault` (C++ `VaultIndex`, `src/vaultindex.*`) is registered in `main.cpp` and the test harness. Current note: `outgoing`,
+  `backlinks`, `unlinked` (set `unlinkedEnabled` while shown), `headings`, `blocks`, `properties`. Vault: `tagTree`,
+  `propertyKeys`. Search: `searchQuery`, `searchCaseSensitive`, `searchRegex`, `searchResults`, `searching`, `searchError`.
+  Completion for W1-C's `[[Note#` / `[[Note^`: `vault.headingsOf(target, fromPath)`, `vault.blocksOf(target, fromPath)`;
+  scroll on open: `vault.resolveAnchor(target, fromPath)`; link text: `vault.linkTextFor(path)`. W1-E's `#` mode can
+  read `vault.tagTree`, `@` mode `vault.headings` (or `headingsOf(path)` for `@@`). Full table in `docs/BACKEND_API.md`.
   → done in the W1-B sidebar commit (`index()`, `indexChanged()` after each rebuild and in `switchRoot()`).
 
 ### W1-A token and chrome interface (landed in 3f696f7)
