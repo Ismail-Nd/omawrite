@@ -1927,6 +1927,15 @@ private slots:
         QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
                           target->mapToScene(QPointF(16, 12)).toPoint());
         QTRY_COMPARE(notes.currentPath(), dest);
+        notes.window->setProperty("inspectorVisible", true);
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "backlinkCard"));
+        auto *card = findInWindow<QQuickItem *>(notes.window, "backlinkCard");
+        QTRY_VERIFY(card->isVisible() && card->width() > 0 && card->height() > 0);
+        QTest::mouseMove(notes.window, card->mapToScene(card->boundingRect().center()).toPoint());
+        QTRY_VERIFY(preview->property("opened").toBool());
+        QCOMPARE(preview->property("path").toString(), page);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!preview->property("visible").toBool());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

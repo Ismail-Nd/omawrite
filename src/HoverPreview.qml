@@ -32,21 +32,6 @@ Popup {
             pending.restart()
         }
     }
-    // The original inspector exposes a model on each backlink row but
-    // has no hover signal. Newer cards can call track directly.
-    function trackBacklink(panel, point) {
-        const pos = point.position
-        let child = panel
-        while (child) {
-            const local = panel.mapToItem(child, pos.x, pos.y)
-            if (child.model && child.model.path) {
-                track(panel, pos.x, pos.y, child.model.path, 0, point.modifiers, 400)
-                return
-            }
-            child = child.childAt(local.x, local.y)
-        }
-        leave(panel)
-    }
     function leave(item) {
         if (origin !== item) return
         pending.stop()
