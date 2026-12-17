@@ -514,18 +514,18 @@ Item {
     readonly property var slashItems: [
         { id: "h1", title: qsTr("Heading 1"), detail: "#", icon: "heading1", keys: "h1 heading title", line: "# " },
         { id: "h2", title: qsTr("Heading 2"), detail: "##", icon: "heading2", keys: "h2 heading", line: "## " },
-        { id: "h3", title: qsTr("Heading 3"), detail: "###", icon: "heading2", keys: "h3 heading", line: "### " },
+        { id: "h3", title: qsTr("Heading 3"), detail: "###", icon: "heading3", keys: "h3 heading", line: "### " },
         { id: "task", title: qsTr("Task list"), detail: "- [ ]", icon: "task", keys: "todo checkbox task", line: "- [ ] " },
         { id: "bullet", title: qsTr("Bullet list"), detail: "-", icon: "list", keys: "bullet list unordered", line: "- " },
-        { id: "numbered", title: qsTr("Numbered list"), detail: "1.", icon: "list", keys: "numbered ordered list", line: "1. " },
-        { id: "quote", title: qsTr("Quote"), detail: ">", icon: "edit", keys: "quote blockquote", line: "> " },
+        { id: "numbered", title: qsTr("Numbered list"), detail: "1.", icon: "list-numbered", keys: "numbered ordered list", line: "1. " },
+        { id: "quote", title: qsTr("Quote"), detail: ">", icon: "quote", keys: "quote blockquote", line: "> " },
         { id: "code", title: qsTr("Code block"), detail: "```", icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
-        { id: "table", title: qsTr("Table"), detail: "3 × 3", icon: "hash", keys: "table grid",
+        { id: "table", title: qsTr("Table"), detail: "3 × 3", icon: "table", keys: "table grid",
           block: "| " + qsTr("Column") + " | " + qsTr("Column") + " | " + qsTr("Column") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
           select: [2, 2 + qsTr("Column").length] },
-        { id: "divider", title: qsTr("Divider"), detail: "---", icon: "list", keys: "divider rule horizontal line hr", block: "---\n" },
+        { id: "divider", title: qsTr("Divider"), detail: "---", icon: "divider", keys: "divider rule horizontal line hr", block: "---\n" },
         { id: "link", title: qsTr("Link"), detail: "[ ]( )", icon: "link", keys: "link url", inline: "link" },
-        { id: "image", title: qsTr("Image"), detail: "![ ]( )", icon: "file", keys: "image picture", inline: "image" },
+        { id: "image", title: qsTr("Image"), detail: "![ ]( )", icon: "image", keys: "image picture", inline: "image" },
         { id: "date", title: qsTr("Date and time"), detail: "", icon: "calendar", keys: "date time now today", inline: "date" }
     ]
 
