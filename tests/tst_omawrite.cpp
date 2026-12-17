@@ -279,6 +279,81 @@ private slots:
         QCOMPARE(backlinks.first().toObject().value("relativePath").toString(), "B.md");
     }
 
+    void keepsSessionOverridesOutOfWorkspacePreferences() {
+        QTemporaryDir original, sample;
+        const auto cleanup = qScopeGuard([] {
+            qunsetenv("OMAWRITE_NOTES_FOLDER");
+            qunsetenv("OMARCHY_LOOK_SCREENSHOT");
+            qunsetenv("OMARCHY_LOOK_SIZE");
+            QSettings().remove("workspace/folder");
+            QSettings().remove("window/maximized");
+        });
+        const auto url = QUrl::fromLocalFile(original.path());
+        QSettings().setValue("workspace/folder", url);
+        QSettings().setValue("window/maximized", true);
+        qputenv("OMAWRITE_NOTES_FOLDER", sample.path().toUtf8());
+        qputenv("OMARCHY_LOOK_SCREENSHOT", sample.filePath("test.png").toUtf8());
+        qputenv("OMARCHY_LOOK_SIZE", "1000x700");
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        QCOMPARE(workspace->folderPath(), sample.path());
+        QCOMPARE(QSettings().value("workspace/folder").toUrl(), url);
+        QCOMPARE(backend.windowGeometry().value("width").toInt(), 1000);
+        QVERIFY(!backend.windowGeometry().value("maximized").toBool());
+        backend.saveWindowGeometry(0, 0, 1000, 700, false);
+        QVERIFY(QSettings().value("window/maximized").toBool());
+        backend.setDesktopTextScale(1.4);
+        backend.increaseTextSize();
+        QCOMPARE(backend.desktopTextScale(), 1.4);
+        backend.resetTextSize();
+    }
+
+    void refusesToDiscardAnEditedNoteOrOverwriteAnEditedLink() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString original = dir.filePath("A.md");
+        const QString link = dir.filePath("B.md");
+        writeFile(original, "# A");
+        writeFile(link, "[[A]]");
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary notes(workspace);
+        backend.open(QUrl::fromLocalFile(link));
+        backend.holdAutoSave(true);
+        editor->setProperty("text", "An edited [[A]]");
+        QVERIFY(backend.editorTextChanged());
+        QSignalSpy failed(&notes, &NotesLibrary::failed);
+        QTRY_COMPARE(notes.noteCount(), 2);
+        notes.trashNote(link);
+        QCOMPARE(failed.count(), 1);
+        notes.renameNote(original, "Renamed", true);
+        QTRY_COMPARE(failed.count(), 2);
+        QCOMPARE(readFile(link), QByteArray("[[A]]"));
+        QCOMPARE(backend.currentDocumentText(), "An edited [[A]]");
+        QVERIFY(backend.modified());
+        notes.createFolder("", "First/Second");
+        QVERIFY(QFileInfo(dir.filePath("First/Second")).isDir());
+        notes.createFolder("", "First/../Outside");
+        QVERIFY(!QFileInfo::exists(dir.filePath("Outside")));
+        backend.discardRecovery();
+    }
+
+    void followsLanguageChangesAndPluralForms() {
+        QTemporaryDir dir;
+        const QString language = dir.filePath("language");
+        writeFile(language, "da\n");
+        writeFile(dir.filePath("da.json"),
+                  R"({"Note":"Notat","%n notes":{"one":"%n notat","other":"%n notater"}})");
+        Translator translator(language, dir.path());
+        QCOMPARE(translator.translate("", "Note"), "Notat");
+        QCOMPARE(translator.translate("", "%n notes", nullptr, 2), "%n notater");
+        writeFile(language, "en\n");
+        QTRY_COMPARE(translator.language(), "en");
+        QVERIFY(translator.translate("", "Note").isNull());
+    }
+
     void workspaceCreatesNotesWithoutEscapingTheFolder() {
         QTemporaryDir directory;
         QTemporaryDir outside;
