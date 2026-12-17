@@ -9,6 +9,20 @@ Rectangle {
     required property var ui
     required property var workspace
     required property var host
+    property int paneIndex: 0
+    readonly property var pane: workspace.panes[paneIndex] || { tabs: [], active: -1, stacked: false }
+    readonly property int selected: pane.tabs.indexOf(pane.active)
+    readonly property int tabWidth: Math.max(ui.s(96), Math.min(ui.s(180),
+        (tabScroll.width - ui.s(30)) / Math.max(1, pane.tabs.length) - ui.gap6))
+    readonly property int step: pane.stacked ? ui.s(38) : tabWidth + ui.gap6
+    readonly property int extra: pane.stacked ? ui.s(156) - step : 0
+    function offset(position) {
+        return position * step + (position > selected ? extra : 0);
+    }
+    TapHandler {
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) strip.workspace.focusPane(strip.paneIndex)
+    }
     readonly property bool sidebarOpen: host.sidebarShown
     readonly property bool inspectorOpen: host.panelShown
     readonly property bool canGoBack: host.visit > 0
@@ -60,6 +74,7 @@ Rectangle {
         }
         BarButton {
             objectName: "backButton"
+            visible: strip.width >= strip.ui.s(400)
             // The arrows point the way the reader goes, so they swap with the
             // layout in a right-to-left language.
             iconName: strip.rightToLeft ? "chevron-right" : "chevron-left"
@@ -69,6 +84,7 @@ Rectangle {
         }
         BarButton {
             objectName: "forwardButton"
+            visible: strip.width >= strip.ui.s(400)
             iconName: strip.rightToLeft ? "chevron-left" : "chevron-right"
             enabled: strip.canGoForward
             tooltip: qsTr("Forward (Alt+Right)")
@@ -86,10 +102,10 @@ Rectangle {
             interactive: contentWidth > width
             boundsBehavior: Flickable.StopAtBounds
             readonly property bool overflowing: tabRow.width > width + 1
-            Row {
+            Item {
                 id: tabRow
+                width: strip.offset(strip.pane.tabs.length) + strip.ui.iconButton
                 height: tabScroll.height
-                spacing: strip.ui.gap6
                 Repeater {
                     id: tabs
                     model: strip.workspace
@@ -100,11 +116,21 @@ Rectangle {
                         required property var document
                         required property string tabTitle
                         required property bool dirty
-                        readonly property bool active: strip.workspace.activeIndex === index
+                        required property int paneId
+                        required property bool pinned
+                        readonly property int position: strip.pane.tabs.indexOf(index)
+                        readonly property bool active: strip.pane.active === index
+                        readonly property bool folded: strip.pane.stacked && !active
                         readonly property bool hovered: tabMouse.containsMouse || closeButton.hovered
-                        // Shrink from 180 to 96 px as tabs crowd, as Monodrive does.
-                        width: Math.max(strip.ui.s(96), Math.min(strip.ui.s(180),
-                            (tabScroll.width - strip.ui.s(30)) / Math.max(1, tabs.count) - strip.ui.gap6))
+                        visible: paneId === strip.paneIndex
+                        x: strip.offset(position)
+                        width: strip.pane.stacked ? (folded ? strip.step : strip.ui.s(156)) - strip.ui.gap4 : strip.tabWidth
+                        Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        clip: true
+                        ToolTip.visible: folded && hovered
+                        ToolTip.text: tab.tabTitle
+                        ToolTip.delay: 350
                         height: tabRow.height
                         Accessible.role: Accessible.PageTab
                         Accessible.name: strip.tabLabel(tab.document, tab.tabTitle)
@@ -119,10 +145,62 @@ Rectangle {
                             id: tabMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                            preventStealing: true
+                            drag.target: ghost
+                            drag.threshold: 8
+                            onPressed: mouse => {
+                                const pt = mapToItem(ghost.parent, mouse.x, mouse.y);
+                                ghost.x = pt.x - ghost.width / 2;
+                                ghost.y = pt.y - ghost.height / 2;
+                            }
+                            onReleased: if (ghost.Drag.active) ghost.Drag.drop()
+                            onCanceled: ghost.Drag.cancel()
                             onClicked: function(event) {
-                                if (event.button === Qt.MiddleButton) strip.closeTab(tab.index);
+                                if (event.button === Qt.RightButton) contextMenu.popup();
+                                else if (event.button === Qt.MiddleButton) { if (!tab.pinned) strip.closeTab(tab.index); }
                                 else strip.workspace.activeIndex = tab.index;
+                            }
+                        }
+                        Rectangle {
+                            id: ghost
+                            parent: Overlay.overlay
+                            property int tabIndex: tab.index
+                            width: strip.ui.s(136); height: strip.ui.pillHeight
+                            radius: height / 2
+                            color: strip.ui.floating
+                            border.color: strip.ui.accent
+                            visible: tabMouse.drag.active
+                            Drag.active: tabMouse.drag.active
+                            Drag.keys: ["omawrite-tab"]
+                            Drag.hotSpot.x: width / 2
+                            Drag.hotSpot.y: height / 2
+                            Label {
+                                anchors.centerIn: parent
+                                width: parent.width - strip.ui.gap24
+                                text: tab.tabTitle
+                                textFormat: Text.PlainText
+                                elide: Text.ElideMiddle
+                                font.pixelSize: strip.ui.small
+                                color: strip.ui.text
+                            }
+                        }
+                        Menu {
+                            id: contextMenu
+                            MenuItem {
+                                text: tab.pinned ? qsTr("Unpin tab") : qsTr("Pin tab")
+                                onTriggered: strip.workspace.togglePin(tab.index)
+                            }
+                            MenuItem {
+                                text: qsTr("Stack tabs")
+                                checkable: true
+                                checked: strip.pane.stacked
+                                onTriggered: strip.workspace.toggleStacked()
+                            }
+                            MenuItem {
+                                text: qsTr("Close pane")
+                                enabled: strip.workspace.panes.length > 1
+                                onTriggered: strip.workspace.closePane(strip.paneIndex)
                             }
                         }
                         RowLayout {
@@ -131,17 +209,18 @@ Rectangle {
                             anchors.rightMargin: strip.ui.gap4
                             spacing: strip.ui.gap4
                             OutlineIcon {
-                                visible: tab.document === strip.host.graphDocument
-                                name: "link"
+                                visible: tab.pinned || tab.document === strip.host.graphDocument
+                                name: tab.pinned ? "pin" : "link"
                                 color: strip.ui.muted
                                 Layout.preferredWidth: strip.ui.iconSize
                                 Layout.preferredHeight: strip.ui.iconSize
                             }
                             Label {
+                                visible: !tab.folded || !tab.pinned
                                 font.weight: tab.active ? Font.Medium : Font.Normal
                                 horizontalAlignment: Text.AlignLeft
                                 Layout.fillWidth: true
-                                text: strip.tabLabel(tab.document, tab.tabTitle)
+                                text: tab.folded ? tab.tabTitle.charAt(0) : strip.tabLabel(tab.document, tab.tabTitle)
                                 color: tab.active ? strip.ui.text : strip.ui.muted
                                 font.family: strip.ui.uiFont
                                 font.pixelSize: strip.ui.small
@@ -149,6 +228,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                             }
                             Item {
+                                visible: !tab.folded && !tab.pinned
                                 Layout.preferredWidth: strip.ui.s(16)
                                 Layout.preferredHeight: strip.ui.s(16)
                                 // The unsaved dot gives way to the close button
@@ -176,6 +256,7 @@ Rectangle {
                 }
                 OutlineIconButton {
                     objectName: "newTabButton"
+                    x: strip.offset(strip.pane.tabs.length)
                     anchors.verticalCenter: parent.verticalCenter
                     iconName: "plus"; iconColor: strip.ui.text; radius: height / 2
                     fillScale: strip.fillScale
@@ -185,7 +266,7 @@ Rectangle {
                 }
             }
             function revealActive() {
-                const tab = tabRow.children[strip.workspace.activeIndex];
+                const tab = tabs.itemAt(strip.pane.active);
                 if (!tab) return;
                 if (tab.x < contentX) contentX = tab.x;
                 else if (tab.x + tab.width > contentX + width) contentX = Math.min(tab.x + tab.width - width, Math.max(0, contentWidth - width));
@@ -214,7 +295,10 @@ Rectangle {
                     required property var document
                     text: (dirty ? "● " : "") + strip.tabLabel(document, tabTitle)
                     checkable: true
-                    checked: strip.workspace.activeIndex === index
+                    required property int paneId
+                    visible: paneId === strip.paneIndex
+                    height: visible ? implicitHeight : 0
+                    checked: strip.pane.active === index
                     onTriggered: strip.workspace.activeIndex = index
                 }
                 onObjectAdded: function(index, object) { tabMenu.insertItem(index, object); }
@@ -222,10 +306,17 @@ Rectangle {
             }
         }
 
-        Item { Layout.preferredWidth: strip.ui.gap8 }
+        BarButton {
+            objectName: "closePaneButton"
+            visible: strip.workspace.panes.length > 1
+            tooltip: qsTr("Close pane")
+            iconName: "close"
+            onClicked: strip.workspace.closePane(strip.paneIndex)
+        }
 
         BarButton {
             objectName: "inspectorToggle"
+            visible: strip.workspace.panes.length === 1
             iconName: "panel-right"
             checkedLook: strip.inspectorOpen
             tooltip: strip.inspectorOpen ? qsTr("Hide right panel (Ctrl+Shift+I)") : qsTr("Show right panel (Ctrl+Shift+I)")
