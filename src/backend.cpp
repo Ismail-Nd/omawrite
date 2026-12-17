@@ -258,7 +258,7 @@ qreal Backend::steppedTextZoom(int direction) const {
 void Backend::setTextZoom(qreal zoom) {
     // Report the size even when the ladder has run out, so a keypress that
     // changes nothing still says why.
-    setStatus(QStringLiteral("Text size %1%").arg(qRound(zoom * 100)));
+    setStatus(tr("Text size %1%").arg(qRound(zoom * 100)));
     if (qFuzzyCompare(m_textZoom, zoom))
         return;
 
@@ -270,7 +270,7 @@ void Backend::setTextZoom(qreal zoom) {
 void Backend::attachDocument(QObject *textDocument) {
     auto *quickDocument = qobject_cast<QQuickTextDocument *>(textDocument);
     if (!quickDocument || !quickDocument->textDocument()) {
-        setStatus(QStringLiteral("Could not attach the Markdown renderer."));
+        setStatus(tr("Could not attach the Markdown renderer."));
         return;
     }
 
@@ -304,14 +304,14 @@ void Backend::openDialog() {
 
 void Backend::open(const QUrl &url) {
     if (!url.isLocalFile()) {
-        setStatus(QStringLiteral("Only local files can be opened."));
+        setStatus(tr("Only local files can be opened."));
         return;
     }
 
     const QString targetName = QFileInfo(url.toLocalFile()).fileName();
     QFile file(url.toLocalFile());
     if (!file.open(QIODevice::ReadOnly)) {
-        setStatus(QStringLiteral("Could not open %1.").arg(targetName));
+        setStatus(tr("Could not open %1.").arg(targetName));
         return;
     }
 
@@ -329,12 +329,12 @@ void Backend::open(const QUrl &url) {
     watchCurrentFile();
     setModified(false);
     if (savesUnchanged(raw)) {
-        setStatus(QStringLiteral("Opened %1").arg(fileName()));
+        setStatus(tr("Opened %1").arg(fileName()));
     } else {
         // Saving writes UTF-8 with plain line endings, which would change
         // bytes this file holds. Leave that to an explicit save.
         suspendAutoSave();
-        setStatus(QStringLiteral("Opened %1. Auto-save is off to keep its encoding and line endings.")
+        setStatus(tr("Opened %1. Auto-save is off to keep its encoding and line endings.")
                       .arg(fileName()));
     }
 }
@@ -375,7 +375,7 @@ void Backend::openOrStartFile(const QUrl &requestedUrl) {
         ? QUrl::fromLocalFile(info.absoluteFilePath()) : requestedUrl;
     if (m_modified) {
         // A recovered draft fills this window; opening over it would lose it.
-        setStatus(QStringLiteral("Recovered unsaved changes; %1 was not opened.")
+        setStatus(tr("Recovered unsaved changes; %1 was not opened.")
                       .arg(info.fileName()));
         return;
     }
@@ -392,7 +392,7 @@ void Backend::openOrStartFile(const QUrl &requestedUrl) {
     setFileUrl(url);
     watchCurrentFile();
     setModified(false);
-    setStatus(QStringLiteral("New file %1").arg(fileName()));
+    setStatus(tr("New file %1").arg(fileName()));
 }
 
 void Backend::reloadFromDisk() {
@@ -419,7 +419,7 @@ void Backend::keepExternalVersion() {
     scheduleRecovery();
     scheduleAutoSave();
     watchCurrentFile();
-    setStatus(QStringLiteral("Kept your version"));
+    setStatus(tr("Kept your version"));
 }
 
 QFont Backend::printFont(const QFont &editorFont, qreal screenDpi) {
@@ -436,7 +436,7 @@ QFont Backend::printFont(const QFont &editorFont, qreal screenDpi) {
 
 void Backend::printDocument() {
     if (!m_document) {
-        setStatus(QStringLiteral("There is no document to print."));
+        setStatus(tr("There is no document to print."));
         return;
     }
 
@@ -462,7 +462,7 @@ void Backend::newWindow() {
     const bool started = QProcess::startDetached(QCoreApplication::applicationFilePath(),
                                                  QStringList());
     if (!started)
-        setStatus(QStringLiteral("Could not open a new window."));
+        setStatus(tr("Could not open a new window."));
 }
 
 void Backend::copyAsHtml() {
@@ -480,7 +480,7 @@ void Backend::copyAsHtml() {
     mimeData->setHtml(html);
     mimeData->setText(rendered.toPlainText());
     QGuiApplication::clipboard()->setMimeData(mimeData);
-    setStatus(QStringLiteral("Copied as HTML."));
+    setStatus(tr("Copied as HTML."));
 }
 
 QString Backend::clipboardUrl() const {
@@ -540,12 +540,12 @@ bool Backend::editorTextChanged() {
         setModified(false);
         clearRecovery();
         if (m_hasKnownFileContents)
-            setStatus(QStringLiteral("Saved %1").arg(fileName()));
+            setStatus(tr("Saved %1").arg(fileName()));
         else
             setStatus(QString());
     } else {
         setModified(true);
-        setStatus(QStringLiteral("Unsaved"));
+        setStatus(tr("Unsaved"));
         scheduleRecovery();
         scheduleAutoSave();
     }
@@ -866,7 +866,7 @@ void Backend::documentFontChanged() {
 
 void Backend::loadDocumentText(const QString &text) {
     if (!m_document) {
-        setStatus(QStringLiteral("Could not attach the Markdown renderer."));
+        setStatus(tr("Could not attach the Markdown renderer."));
         return;
     }
 
@@ -915,7 +915,7 @@ void Backend::setStatus(const QString &status) {
 
 void Backend::saveTo(const QUrl &url) {
     if (!url.isLocalFile()) {
-        setStatus(QStringLiteral("Only local files can be saved."));
+        setStatus(tr("Only local files can be saved."));
         emit saveFailed();
         return;
     }
@@ -928,7 +928,7 @@ void Backend::saveTo(const QUrl &url) {
     const QString relative = QDir(root).relativeFilePath(QFileInfo(url.toLocalFile()).absoluteFilePath());
     file.setDirectWriteFallback(root.isEmpty() || relative.startsWith("../"));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        setStatus(QStringLiteral("Could not save %1.").arg(targetName));
+        setStatus(tr("Could not save %1.").arg(targetName));
         emit saveFailed();
         return;
     }
@@ -944,7 +944,7 @@ void Backend::saveTo(const QUrl &url) {
     // returning false (and leaving the original untouched) on any write error.
     if (!file.commit()) {
         watchCurrentFile();
-        setStatus(QStringLiteral("Could not write %1.").arg(targetName));
+        setStatus(tr("Could not write %1.").arg(targetName));
         emit saveFailed();
         return;
     }
@@ -957,7 +957,7 @@ void Backend::saveTo(const QUrl &url) {
     QSettings().setValue(lastSaveDirectorySetting,
                          QFileInfo(url.toLocalFile()).absolutePath());
     setModified(false);
-    setStatus(QStringLiteral("Saved %1").arg(fileName()));
+    setStatus(tr("Saved %1").arg(fileName()));
     clearRecovery();
     emit saveSucceeded();
 }
@@ -1088,7 +1088,7 @@ void Backend::restoreRecovery() {
     m_autoSaveSuspended = recoveredUrl.isLocalFile();
     watchCurrentFile();
     setModified(true);
-    setStatus(QStringLiteral("Recovered unsaved changes"));
+    setStatus(tr("Recovered unsaved changes"));
 }
 
 void Backend::clearRecovery() {

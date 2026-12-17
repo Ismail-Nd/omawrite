@@ -91,6 +91,16 @@ Use the active Backend, `workspace.activeBackend`, or a pane's own document back
 
 Word count and reading time notify via `wordCountChanged()`, character count and outline via `statisticsChanged()`.
 
+## Editing helpers
+
+| QML example | Effect |
+|---|---|
+| `current.wikiLinkAt(editor.cursorPosition)` | Target of the `[[link]]` at or against the position (alias dropped), or `""`. Fenced code has none |
+| `current.toggleTask(position, onBoxOnly)` | Ticks or clears the `- [ ]` box on the position's line as one undo step; with `onBoxOnly` only a position on the box counts. Returns whether it toggled |
+| `backend.uiState("sidebarVisible", true)` / `backend.setUiState(key, value)` | Window state kept across restarts under `ui/` in the settings. The fallback's type decides the value's, so a bool reads back as a bool. Writes are skipped while `OMARCHY_LOOK_SCREENSHOT` is set |
+
+Wiki links whose target no note resolves to are drawn quieter with a dashed underline. The library hands each open document a resolver and restyles only lines holding `[[` when the index changes. Live preview hides a heading's `#`s off the caret's line, and inline markers, backticks, link destinations and a wiki link's brackets (and `target|` before an alias) off the caret's span. It is formatting only: the saved bytes are the loaded ones, non-breaking spaces and line separators included.
+
 ## Desktop integration
 
 Use `radius: backend.themeRadius` (int, default 0, themeRadiusChanged), `color: backend.themeColors.red || backend.themeAccent` (map, themeColorsChanged) and `text: translator.language` (string, changed). The translator watches the Omarchy language and reads `:/i18n/<code>.json`. Flat English keys map to translated strings or plural objects such as `{"one":"%n note","other":"%n notes"}`. Use `qsTr("%n notes", "", count)`.
@@ -140,4 +150,4 @@ All five UI requests are implemented. The app and test harness both expose `note
 
 11. Noted; the window test relies on Ctrl+P being the switcher and Ctrl+Shift+P the palette.
 
-Translations: `scripts/i18n-extract.py` now reads `tr()` in the C++ sources as well as `qsTr()` in QML, skipping comments, so `en.json` gains the library's error messages. `englishCatalogListsEveryString` and `catalogsMatchTheEnglishOne` (from the omarchy-make-app template) keep `en.json` and every catalog in step with the sources. `src/i18n/da.json` translates every string, and `danishCatalogTranslatesEveryString` keeps it complete. Backend status messages in `backend.cpp` (for example "Opened %1") aren't wrapped in `tr()` yet, so they stay English.
+Translations: `scripts/i18n-extract.py` now reads `tr()` in the C++ sources as well as `qsTr()` in QML, skipping comments, so `en.json` gains the library's error messages. `englishCatalogListsEveryString` and `catalogsMatchTheEnglishOne` (from the omarchy-make-app template) keep `en.json` and every catalog in step with the sources. `src/i18n/da.json` translates every string, and `danishCatalogTranslatesEveryString` keeps it complete. Backend status messages (for example "Opened %1") and the workspace's errors go through `tr()` too and are in both catalogs. A status already shown keeps its language until the next one replaces it.

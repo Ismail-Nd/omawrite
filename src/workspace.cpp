@@ -137,7 +137,7 @@ QUrl Workspace::configuredFolder() {
 
 void Workspace::setFolder(const QUrl &url) {
     if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isDir()) {
-        error("Choose an existing local folder.");
+        error(tr("Choose an existing local folder."));
         return;
     }
     m_folder = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).canonicalFilePath());
@@ -191,7 +191,7 @@ void Workspace::error(const QString &message) {
 bool Workspace::createEntry(QString name, bool directory) {
     name = name.trimmed();
     if (m_folder.isEmpty() || name.isEmpty() || QDir::isAbsolutePath(name)) {
-        error("Choose a folder and enter a relative name.");
+        error(tr("Choose a folder and enter a relative name."));
         return false;
     }
     if (!directory && QFileInfo(name).suffix().isEmpty())
@@ -199,26 +199,26 @@ bool Workspace::createEntry(QString name, bool directory) {
     const QString root = m_folder.toLocalFile();
     const QString target = QDir::cleanPath(QDir(root).filePath(name));
     if (!target.startsWith(root + "/") || QFileInfo::exists(target)) {
-        error("That name already exists or is outside the notes folder.");
+        error(tr("That name already exists or is outside the notes folder."));
         return false;
     }
     // Refuse symlink ancestors, including paths reached through '..'.
     QString ancestor = QFileInfo(target).absolutePath();
     while (ancestor != root && ancestor != "/") {
         if (QFileInfo(ancestor).isSymLink()) {
-            error("Choose a location inside the notes folder.");
+            error(tr("Choose a location inside the notes folder."));
             return false;
         }
         ancestor = QFileInfo(ancestor).absolutePath();
     }
     if (!QDir().mkpath(directory ? target : QFileInfo(target).absolutePath())) {
-        error("Could not create the folder.");
+        error(tr("Could not create the folder."));
         return false;
     }
     if (!directory) {
         QFile file(target);
         if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            error("Could not create the note.");
+            error(tr("Could not create the note."));
             return false;
         }
         file.close();
@@ -261,7 +261,7 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
         root.isEmpty() || !source.isFile() || source.isSymLink() ||
         !inside(source.canonicalFilePath()) || !destination.isDir() ||
         !inside(destination.canonicalFilePath())) {
-        error("Move notes only into folders inside your notes folder.");
+        error(tr("Move notes only into folders inside your notes folder."));
         return false;
     }
     const QString oldPath = source.canonicalFilePath();
@@ -272,16 +272,16 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
         return true;
     }
     if (QFileInfo::exists(newPath) || QFileInfo(newPath).isSymLink()) {
-        error("A file with that name already exists in the destination folder. Nothing was moved.");
+        error(tr("A file with that name already exists in the destination folder. Nothing was moved."));
         return false;
     }
     if (tabForPath(newPath) >= 0) {
-        error("The destination is already open in another tab. Close that tab first.");
+        error(tr("The destination is already open in another tab. Close that tab first."));
         return false;
     }
     // Preserve the document and its undo stack while moving its file.
     if (!renameWithoutReplacing(oldPath, newPath)) {
-        error("Could not move the note. Check that both folders are writable.");
+        error(tr("Could not move the note. Check that both folders are writable."));
         return false;
     }
     for (auto &tab : m_tabs) {
