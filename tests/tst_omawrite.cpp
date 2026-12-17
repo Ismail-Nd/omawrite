@@ -23,6 +23,7 @@
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QMimeData>
+#include <QDragEnterEvent>
 #include "cli.h"
 
 #include "backend.h"
@@ -2041,7 +2042,16 @@ private slots:
         QCOMPARE(result.value("images").toStringList().size(), 2);
         QVERIFY(result.value("html").toString().contains("Local"));
         QVERIFY(renderer.dropImage(dir.path(), "../escape", QUrl::fromLocalFile(dir.filePath("photo.png"))).isEmpty());
-        QVERIFY(!renderer.dropImage(dir.path(), "attachments", QUrl::fromLocalFile(dir.filePath("photo.png"))).isEmpty());
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(dir.filePath("photo.png"))});
+        const auto point = notes.editor()->mapToScene(QPointF(3, 5));
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(notes.window, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(notes.window, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(notes.editor()->property("text").toString().count("![["), 2);
         QCOMPARE(folder.entryList({"*.png"}, QDir::Files).size(), 2);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
