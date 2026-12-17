@@ -491,10 +491,12 @@ Item {
         { id: "table", group: qsTr("Advanced"), title: qsTr("Table"), detail: qsTr("Rows and columns"), icon: "table", keys: "table grid",
           block: "| " + qsTr("Column") + " | " + qsTr("Column") + " | " + qsTr("Column") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
           select: [2, 2 + qsTr("Column").length] },
+        { id: "template", group: qsTr("Advanced"), title: qsTr("Insert template"), detail: qsTr("Choose a note template."), icon: "file", keys: "template" },
         { id: "date", group: qsTr("Advanced"), title: qsTr("Date and time"), detail: qsTr("Now, as text"), icon: "calendar", keys: "date time now today", inline: "date" }
     ]
     // The Markdown a / row writes, for the popover's preview pane.
     function slashPreview(item) {
+        if (item.id === "template") return "";
         if (item.line !== undefined) return item.line + "…";
         if (item.block !== undefined) return item.block;
         if (item.inline === "link") return "[" + qsTr("link text") + "](https://)";
@@ -549,7 +551,30 @@ Item {
         popover.rows = [];
     }
 
+    property int templateEnd: -1
+    function chooseTemplate(start, end, create) {
+        if (!library || !library.templates.count) {
+            hostWindow.showToast(qsTr("No templates found in %1.").arg(workspace.templateFolder || workspace.folderName));
+            return;
+        }
+        editor.forceActiveFocus();
+        popoverStart = start;
+        templateEnd = end;
+        popoverKind = create ? "new-template" : "template";
+        const rows = [];
+        for (let i = 0; i < library.templates.count; ++i) {
+            const note = library.templates.get(i);
+            rows.push({ title: note.fileName.slice(0, -3), detail: note.folder, icon: "file",
+                        path: note.path, preview: note.snippet });
+        }
+        showPopoverRows(rows);
+    }
+
     function refreshPopover() {
+        if (popoverKind === "template" || popoverKind === "new-template") {
+            if (editor.cursorPosition !== templateEnd && editor.cursorPosition !== popoverStart) closePopover();
+            return;
+        }
         if (popoverKind === "") return;
         const pos = editor.cursorPosition;
         const marker = popoverKind === "wiki" ? 2 : 1;
@@ -656,10 +681,17 @@ Item {
             EditorMutations.replaceRange(editor, start, end, "[[" + row.name + "]]");
             return;
         }
-        insertSlashItem(row.item, start, end);
+        if (kind === "new-template") {
+            hostWindow.createWithTemplate(row.path);
+        } else if (kind === "template") {
+            const result = library.expandedTemplate(row.path, backend.fileName.replace(/\.md$/i, ""));
+            if (result.text !== undefined)
+                EditorMutations.replaceRange(editor, start, templateEnd, result.text, result.cursor, result.cursor);
+        } else insertSlashItem(row.item, start, end);
     }
 
     function insertSlashItem(item, start, end) {
+        if (item.id === "template") { chooseTemplate(start, end, false); return; }
         const text = editor.getText(0, start);
         const lineStart = text.lastIndexOf("\n") + 1;
         const atLineStart = /^[ \t]*$/.test(text.slice(lineStart));
@@ -1738,7 +1770,7 @@ Item {
                     objectName: "editorPopover"
                     ui: win.ui
                     wide: win.hostWindow && win.hostWindow.width >= 1100
-                    acceptHint: win.popoverKind === "wiki" ? qsTr("Link") : qsTr("Insert")
+                    acceptHint: win.popoverKind === "wiki" ? qsTr("Link") : win.popoverKind === "new-template" ? qsTr("Create") : qsTr("Insert")
                     onPicked: function(index) { win.acceptPopover(index); }
                     onClosed: if (win.popoverKind !== "" && rows.length > 0) win.closePopover()
                 }

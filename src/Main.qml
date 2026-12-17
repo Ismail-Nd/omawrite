@@ -195,6 +195,7 @@ ApplicationWindow {
         case "read": viewMode = viewMode === "read" ? "live" : "read"; break;
         case "back": navigate(-1); break;
         case "forward": navigate(1); break;
+        case "new-template": activePane.chooseTemplate(activePane.textEdit.cursorPosition, activePane.textEdit.cursorPosition, true); break;
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
         case "new-tab": workspace.newTab(); break;
@@ -277,6 +278,23 @@ ApplicationWindow {
         }
     }
 
+    function createWithTemplate(path) { fromTemplate.source = path; fromTemplate.open(); }
+    NoteDialog {
+        id: fromTemplate
+        objectName: "fromTemplateDialog"
+        ui: theme
+        property string source
+        containerWidth: window.width
+        containerHeight: window.height
+        title: qsTr("New note from template")
+        hint: qsTr("Created in your notes folder. Use / to put it in a subfolder.")
+        acceptText: qsTr("Create")
+        onAcceptedText: function(name) {
+            const slash = name.lastIndexOf("/");
+            window.library.createFromTemplate(source, slash < 0 ? "" : name.slice(0, slash), name.slice(slash + 1));
+        }
+        onClosed: window.focusEditor()
+    }
     NoteDialog {
         id: createDialog
         objectName: "createDialog"
