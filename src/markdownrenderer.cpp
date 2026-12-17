@@ -170,7 +170,7 @@ struct Reader {
         const auto body = render(resolved, text, depth + 1);
         return "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"" + QString::number(px(.8))
             + "\" style=\"border:1px solid " + rule + "\"><tr><td><b>" + header
-            + " ↗</b><br>" + body + "</td></tr></table>";
+            + " ↗</b>" + body + "</td></tr></table>";
     }
 
     QString wiki(const MarkdownMetadata::Link &item, const QString &path, int depth) {
@@ -299,6 +299,7 @@ struct Reader {
             auto raw = m.captured();
             if (!m.captured("pre").isEmpty()) {
                 const auto well = blend(bg, Qt::black, light ? .04 : .20);
+                raw.replace("\n</code></pre>", "</code></pre>");
                 return "<table width=\"100%\" cellpadding=\"" + QString::number(px(.8))
                     + "\" cellspacing=\"0\"><tr><td bgcolor=\"" + well + "\">"
                     + raw.replace(QRegularExpression("<code[^>]*>"), "<code style=\"background-color:" + well + "\">")
@@ -337,12 +338,13 @@ struct Reader {
             if (m.capturedStart("level") >= 0) {
                 const int level = m.captured("level").toInt();
                 const int offset = heading < meta.headings.size() ? meta.headings.at(heading++).position : 0;
-                const bool title = level == 1 && m.capturedStart() == 0;
+                const bool first = m.capturedStart() == 0;
+                const bool title = level == 1 && first && !depth;
                 static const double scales[] = {1.85, 1.6, 1.36, 1.18, 1, 1, .86};
                 const auto size = px(scales[title ? 0 : level]);
                 const auto ink = level == 6 ? muted : level == 5 ? blend(bg, fg, .8) : fg.name();
                 return raw.chopped(1) + " style=\"font-size:" + QString::number(size)
-                    + "px;font-weight:600;color:" + ink + ";margin-top:" + QString::number(title ? 0 : px(1.4))
+                    + "px;font-weight:600;color:" + ink + ";margin-top:" + QString::number(first ? 0 : px(1.4))
                     + "px;margin-bottom:" + QString::number(px(.5)) + "px\"><a name=\"" + prefix
                     + "source-" + QString::number(offset) + "\"></a>";
             }
@@ -370,7 +372,12 @@ struct Reader {
 QVariantMap MarkdownRenderer::renderNote(const NoteIndex &index, const QString &path, const QString &source,
                                          const QVariantMap &options) const {
     Reader reader(index, options);
-    const auto html = reader.css() + reader.render(path, source);
+    auto html = reader.css() + reader.render(path, source);
+    // Rich text collapses the space between consecutive table frames.
+    // This also affects wells and callouts, which use one-cell tables.
+    static const QRegularExpression adjacent(R"(</table>\s*(?:<p>)?(?=<table ))");
+    html.replace(adjacent, "</table><p style=\"margin:0;font-size:1px;line-height:"
+        + QString::number(reader.px(.85)) + "px\">&nbsp;</p>");
     return {{"html", html}, {"actions", reader.actions}, {"images", reader.images}};
 }
 
@@ -385,7 +392,10 @@ QVariantMap MarkdownRenderer::preview(QObject *library, const QString &path, int
     auto *notes = qobject_cast<NotesLibrary *>(library);
     if (!notes || !notes->index().notes.contains(path)) return {};
     const auto &note = *notes->index().notes.constFind(path);
-    return {{"url", QUrl::fromLocalFile(path)}, {"text", position > 0 ? section(note, position, false) : note.text}};
+    // A backlink is positioned at the link itself. Show the surrounding
+    // sentence, while preserving the exact offset for click-through.
+    const int start = position > 0 ? note.text.lastIndexOf('\n', position - 1) + 1 : 0;
+    return {{"url", QUrl::fromLocalFile(path)}, {"text", start > 0 ? section(note, start, false) : note.text}};
 }
 
 // Qt Quick paints cell backgrounds in text runs, leaving holes in the
