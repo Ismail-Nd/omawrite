@@ -2,11 +2,11 @@
 
 #include "noteslibrary.h"
 #include "workspace.h"
-#include <QRandomGenerator>
-#include <algorithm>
 #include <QDir>
 #include <QLocale>
+#include <QRandomGenerator>
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace {
 // Keep literal runs quoted so Qt never interprets letters in [Journal] as
@@ -171,9 +171,12 @@ void NotesLibrary::createUniqueNote() {
 void NotesLibrary::openRandomNote() {
     if (m_index.notes.isEmpty())
         return;
-    const int choice = QRandomGenerator::global()->bounded(noteCount());
+    // Substitute the last note for the active one so all other notes
+    // have an equal chance without building another list of paths.
+    const bool excludeCurrent = noteCount() > 1 && m_index.notes.contains(currentPath());
+    const int choice = QRandomGenerator::global()->bounded(noteCount() - int(excludeCurrent));
     auto it = std::next(m_index.notes.cbegin(), choice);
-    if (it.key() == currentPath() && noteCount() > 1 && ++it == m_index.notes.cend())
-        it = m_index.notes.cbegin();
+    if (excludeCurrent && it.key() == currentPath())
+        it = std::prev(m_index.notes.cend());
     openNote(it.key());
 }
