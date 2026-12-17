@@ -11,6 +11,8 @@ import QtQuick.Layouts
 FocusScope {
     id: card
     required property var ui
+    // The note's absolute path, for the hover preview.
+    property string path
     property string title
     property string folder
     property var matches: []
@@ -119,7 +121,16 @@ FocusScope {
         border.width: 1
         border.color: card.activeFocus ? ui.selectionOutline : ui.ink(0.08)
     }
-    HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
+    // After 400 ms over the card, the hover preview (W2-C) shows the note
+    // at the first match.
+    readonly property var pagePreview: Window.window && Window.window.pagePreview ? Window.window.pagePreview : null
+    HoverHandler {
+        id: cardHover
+        cursorShape: Qt.PointingHandCursor
+        onPointChanged: if (hovered && card.pagePreview && card.path !== "")
+            card.pagePreview.track(card, point.position.x, point.position.y, card.path, card.firstPosition, point.modifiers, 400)
+        onHoveredChanged: if (!hovered && card.pagePreview) card.pagePreview.leave(card)
+    }
     TapHandler {
         onTapped: (point, button) => {
             card.forceActiveFocus();

@@ -47,6 +47,7 @@
     "one": "+ %Ln mere",
     "other": "+ %Ln mere"
   },
+  "+ Add property": "+ Tilføj egenskab",
   "+ Property": "+ Egenskab",
   "2 spaces": "2 mellemrum",
   "4 spaces": "4 mellemrum",
@@ -198,6 +199,7 @@
   "Either term": "Et af ordene",
   "Enter a folder path, or . for the top level.": "Indtast en mappesti eller . for øverste niveau.",
   "Enter a property name": "Indtast et egenskabsnavn",
+  "Everything but the paragraph or sentence you're in fades in focus mode (Ctrl+Shift+Return).": "Alt andet end det afsnit eller den sætning, du er i, toner ned i fokustilstand (Ctrl+Shift+Return).",
   "Exact phrase": "Præcis frase",
   "Expand": "Fold ud",
   "Expand all": "Fold alle ud",
@@ -359,7 +361,7 @@
   "No notes match \"%1\"": "Ingen noter matcher \"%1\"",
   "No notes yet.": "Ingen noter endnu.",
   "No other note mentions this one by name.": "Ingen anden note nævner denne ved navn.",
-  "No properties. Front matter between --- lines at the top of the note shows here.": "Ingen egenskaber. Front matter mellem ---linjer øverst i noten vises her.",
+  "No properties yet.": "Ingen egenskaber endnu.",
   "No tags yet": "Ingen tags endnu",
   "No templates found in %1.": "Ingen skabeloner fundet i %1.",
   "No vault": "Ingen notemappe",
@@ -378,6 +380,7 @@
   "Number": "Tal",
   "Numbered list": "Nummereret liste",
   "OK": "OK",
+  "Off": "Fra",
   "Omawrite follows your Omarchy theme and changes with it. Pick a theme from the Omarchy menu.": "Omawrite følger dit Omarchy-tema og skifter med det. Vælg et tema i Omarchy-menuen.",
   "Only local files can be opened.": "Kun lokale filer kan åbnes.",
   "Only local files can be saved.": "Kun lokale filer kan gemmes.",
@@ -566,7 +569,5 @@
   "under a minute": "under et minut",
   "without spaces": "uden mellemrum",
   "words this session": "ord denne session",
-  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den.",
-  "Off": "Fra",
-  "Everything but the paragraph or sentence you're in fades in focus mode (Ctrl+Shift+Return).": "Alt andet end det afsnit eller den sætning, du er i, toner ned i fokustilstand (Ctrl+Shift+Return)."
+  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den."
 }

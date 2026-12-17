@@ -47,6 +47,7 @@
     "one": "+ %Ln more",
     "other": "+ %Ln more"
   },
+  "+ Add property": "+ Add property",
   "+ Property": "+ Property",
   "2 spaces": "2 spaces",
   "4 spaces": "4 spaces",
@@ -362,7 +363,7 @@
   "No notes match \"%1\"": "No notes match \"%1\"",
   "No notes yet.": "No notes yet.",
   "No other note mentions this one by name.": "No other note mentions this one by name.",
-  "No properties. Front matter between --- lines at the top of the note shows here.": "No properties. Front matter between --- lines at the top of the note shows here.",
+  "No properties yet.": "No properties yet.",
   "No tags yet": "No tags yet",
   "No templates found in %1.": "No templates found in %1.",
   "No vault": "No vault",

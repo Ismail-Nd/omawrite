@@ -23,7 +23,9 @@ Rectangle {
     // W2-B: a QML file that replaces the read-only properties list. The item
     // gets `ui`, `vault`, `library` and `current` if it declares them.
     property string propertiesEditorSource: ""
+    readonly property bool canEditProperties: pane !== null && typeof pane.editProperty === "function" && current !== null && current.fileUrl.toString() !== ""
     readonly property var vaultIndex: typeof vault !== "undefined" ? vault : null
+    readonly property var pagePreview: Window.window && Window.window.pagePreview ? Window.window.pagePreview : null
     signal openUrl(url url)
     signal openAt(url url, int position, bool newTab)
     // A message for the window's toast; `undo` is a function or null.
@@ -44,8 +46,6 @@ Rectangle {
     function focusTabs() { tabRepeater.itemAt(tabIndex).forceActiveFocus(); }
 
     property bool linkedOpen: true
-    // HoverPreview (W2-C) tracks rows with a `model.path` under the pointer while this is set.
-    readonly property bool backlinksOpen: tab === "links"
     property bool unlinkedOpen: true
     property bool outgoingOpen: true
     property bool propertiesOpen: true
@@ -470,6 +470,7 @@ Rectangle {
                                 required property var model
                                 objectName: "backlinkCard"
                                 ui: panel.ui
+                                path: model.path
                                 width: linksBody.width - ui.s(16)
                                 title: model.title
                                 folder: model.folder
@@ -511,6 +512,7 @@ Rectangle {
                                 required property var model
                                 objectName: "mentionCard"
                                 ui: panel.ui
+                                path: model.path
                                 width: linksBody.width - ui.s(16)
                                 title: model.title
                                 folder: model.folder
@@ -611,6 +613,11 @@ Rectangle {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: panel.openOutgoing(outRow.model)
+                                onPositionChanged: mouse => {
+                                    if (outRow.model.resolved && panel.pagePreview)
+                                        panel.pagePreview.track(outRow, mouse.x, mouse.y, outRow.model.path, 0, mouse.modifiers, 600);
+                                }
+                                onExited: if (panel.pagePreview) panel.pagePreview.leave(outRow)
                             }
                             ToolTip.visible: outMouse.containsMouse && !outRow.model.resolved
                             ToolTip.delay: 450
@@ -776,18 +783,57 @@ Rectangle {
                     }
                     Repeater {
                         model: panel.vaultIndex && panel.propertiesOpen && panel.propertiesEditorSource === "" ? panel.vaultIndex.properties : null
-                        delegate: InfoRow {
+                        delegate: Item {
+                            id: propertyRow
                             required property var model
-                            ui: panel.ui
-                            key: model.key
-                            value: model.text
-                            tip: model.text.length > 24 ? model.text : ""
+                            objectName: "infoProperty"
+                            width: parent ? parent.width : 200
+                            height: propertyLine.implicitHeight
+                            InfoRow {
+                                id: propertyLine
+                                width: parent.width
+                                ui: panel.ui
+                                key: propertyRow.model.key
+                                value: propertyRow.model.text
+                                tip: propertyRow.model.text.length > 24 ? propertyRow.model.text : ""
+                            }
+                            // W2-B's property editor opens from the row.
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: panel.canEditProperties
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: panel.pane.editProperty(propertyRow, propertyRow.model.key)
+                            }
                         }
+                    }
+                    Button {
+                        id: addProperty
+                        objectName: "addPropertyButton"
+                        visible: panel.propertiesOpen && panel.canEditProperties && panel.propertiesEditorSource === ""
+                        x: ui.s(8)
+                        implicitHeight: ui.s(24)
+                        leftPadding: ui.s(6); rightPadding: ui.s(8); topPadding: 0; bottomPadding: 0
+                        topInset: 0; bottomInset: 0; leftInset: 0; rightInset: 0
+                        focusPolicy: Qt.TabFocus
+                        text: qsTr("+ Add property")
+                        contentItem: Label {
+                            text: addProperty.text
+                            color: addProperty.hovered || addProperty.activeFocus ? ui.text : ui.muted
+                            font.family: ui.uiFont; font.pixelSize: ui.small
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ui.radiusSmall
+                            color: addProperty.down ? ui.pressed : addProperty.hovered ? ui.hover : "transparent"
+                            border.width: addProperty.activeFocus ? 1 : 0
+                            border.color: ui.selectionOutline
+                        }
+                        onClicked: panel.pane.editProperty(addProperty, "")
                     }
                     EmptyNote {
                         ui: panel.ui
                         visible: panel.propertiesOpen && panel.propertiesEditorSource === "" && (!panel.vaultIndex || panel.vaultIndex.properties.count === 0)
-                        text: qsTr("No properties. Front matter between --- lines at the top of the note shows here.")
+                        text: qsTr("No properties yet.")
                     }
 
                     PanelSection {
