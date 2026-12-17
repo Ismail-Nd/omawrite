@@ -4,6 +4,10 @@
         <file alias="UiTokens.qml">UiTokens.qml</file>
         <file alias="SidebarRow.qml">SidebarRow.qml</file>
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
+        <file alias="SidebarTabs.qml">SidebarTabs.qml</file>
+        <file alias="icons/star.svg">icons/star.svg</file>
+        <file alias="icons/settings.svg">icons/settings.svg</file>
+        <file alias="icons/sort.svg">icons/sort.svg</file>
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>
         <file alias="InspectorPanel.qml">InspectorPanel.qml</file>

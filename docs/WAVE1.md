@@ -40,6 +40,7 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   (2) a signal `void indexChanged();` in `signals:`; (3) `emit indexChanged();` in `NotesLibrary::rebuild()`'s done-callback
   right after `m_index = result.index;` (inside `if (scan)`), and once at the end of `switchRoot()` after `m_index.root = …`.
   Nothing else changes; `NoteIndex` stays implicitly shared, so the copy the vault keeps is cheap.
+  → done in the W1-B sidebar commit (`index()`, `indexChanged()` after each rebuild and in `switchRoot()`).
 
 ### W1-A token and chrome interface (landed in 3f696f7)
 
@@ -67,3 +68,29 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   `readonly property int selectedWordCount` (0 with no selection); (4) read `hostWindow.viewMode` for Live/Source/
   Read. Until (2) lands both bars show; the window tests for the old pane `statusBar`/`saveButton` are yours to
   update or drop.
+
+### W1-B sidebar interface
+
+- `NotesSidebar`: `view` (`"files"|"search"|"tags"|"bookmarks"`), `activate(id)`, `focusSearch()` (Search tab +
+  field), `revealFolder(relativePath)` (for status-bar crumbs), `showTag(tag)`, `beginRename()` (F2: renames the
+  keyboard row or the current note inline; returns false when it can't), signals `settingsRequested()`,
+  `chooseFolder()`, `createRequested(directory)`, `moveRequested(source, destination)`, `openUrl`, `openAt`,
+  `dismissed`. It owns its context menus, rename/move/new dialogs and the trash confirm; `noteMenuRequested` is
+  never emitted any more. Opening a note unfolds the folders above it so exactly one row is "here".
+- Wave 2 mount points: set `searchViewSource: "SearchView.qml"` (W2-D) or `bookmarksViewSource:
+  "BookmarksView.qml"` (W2-E); the item replaces the built-in view while its tab is open and receives `ui`,
+  `library`, `workspace`, `current` and `sidebar` if it declares them.
+- `NotesLibrary` adds `recentVaults`, `renameFolder(path, name)`, `trashFolder(path)`, `revealInFiles(path)`
+  (FileManager1 ShowItems, else opens the folder) and `copyLink(path)` (`[[name]]`, or the vault path when the name
+  is ambiguous).
+
+- [to W1-A from W1-B] Ctrl+B: spec §4 says it toggles the sidebar, but `DocumentPane.qml` (W1-C) binds Ctrl+B to
+  Bold, and two window Shortcuts on one sequence are ambiguous (neither fires). Please settle it with W1-C; I'd keep
+  Bold on Ctrl+B and the sidebar on `Ctrl+\` as now. Nothing in the sidebar depends on the choice.
+- [to W1-A from W1-B] Sidebar width clamp in Main is 200–420; the spec says 180–420 (`theme.s(180)`).
+- [to W1-A from W1-B] With no folder the sidebar shows only the vault header ("No vault", menu → Open folder…), per
+  §5.4; the editor area should carry the first-run panel (Open folder… / recent vaults from `notes.recentVaults`).
+- [to W1-A from W1-B] Spec binds `Ctrl+Shift+F` to the Search view (`sidebar.activate("search")`); Main still
+  uses it for focus mode. The view tab tooltip says Ctrl+Shift+E (the current binding) until you move it.
+- [to W1-A from W1-B] My window test `sidebarTabsFilterAndRenameInPlace` relies on Main's `F2` Shortcut →
+  `runCommand("rename")` → `sidebar.beginRename()`, which is in your uncommitted Main.qml.

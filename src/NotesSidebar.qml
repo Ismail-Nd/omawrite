@@ -2,10 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The notes sidebar: the folder's name, a search field, then Pinned, Recent,
-// the folder tree and Tags, each folding under its heading. Search and the
-// sections other than the tree come from the notes library when the backend
-// provides one (`notes`); without it the field filters the tree.
 Rectangle {
     id: sidebar
     required property var ui
@@ -17,12 +13,168 @@ Rectangle {
     signal chooseFolder()
     signal createRequested(bool directory)
     signal moveRequested(string source, string destination)
-    signal noteMenuRequested(var note, Item anchor, real x, real y)
     signal dismissed()
+    // Kept so a window that still connects it loads; the sidebar opens its
+    // own context menus now and never emits it.
+    signal noteMenuRequested(var note, Item anchor, real x, real y)
 
     color: ui.panel
+    // Mount points for wave 2 (redesign spec §10, W2-D and W2-E): set
+    // `searchViewSource` to "SearchView.qml" or `bookmarksViewSource` to
+    // "BookmarksView.qml" and that view replaces the built-in one while its
+    // tab is active. The loaded item gets `ui`, `library`, `workspace`,
+    // `current` and `sidebar` (this item, for openUrl/openAt/context/
+    // dismissed) when it declares them. Empty keeps the simple views below:
+    // full-text search and the bookmarked (pinned) notes.
+    property url searchViewSource: ""
+    property url bookmarksViewSource: ""
+    readonly property url mountedViewSource: view === "search" ? searchViewSource
+                                           : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
-    readonly property bool searching: searchField.text.length > 0
+    signal settingsRequested()
+    property string view: "files"
+    readonly property bool searching: view === "search"
+    readonly property bool filtered: view === "files" && library !== null && library.currentTag !== ""
+    readonly property bool files: view === "files" && !filtered
+    property bool descending: backend.uiState("descending", false)
+    onDescendingChanged: backend.setUiState("descending", descending)
+    property int cursor: -1
+    property string editingPath
+    property var counts: ({})
+    property var bookmarked: ({})
+    property var recentEntries: []
+    function updateRecent() {
+        const entries = [];
+        if (library) for (let i = 0; i < library.recent.count && entries.length < 5; ++i) {
+            const note = library.recent.get(i);
+            if (note.url.toString() !== currentUrl) entries.push(note);
+        }
+        recentEntries = entries;
+    }
+    onCurrentUrlChanged: { updateRecent(); Qt.callLater(revealCurrent); }
+    // Opening a note unfolds the folders above it, so its one "here" row is
+    // always in the tree (as editors reveal the active file).
+    function revealCurrent() {
+        const root = workspace.folder.toString();
+        if (!hasFolder || !currentUrl.startsWith(root + "/")) return;
+        const parts = decodeURIComponent(currentUrl.slice(root.length + 1)).split("/");
+        let path = workspace.folderPath;
+        for (let i = 0; i < parts.length - 1; ++i) {
+            path += "/" + parts[i];
+            const folder = workspace.files.find(entry => entry.path === path && entry.directory);
+            if (!folder) return;
+            if (!folder.expanded) workspace.toggleFolder(path);
+        }
+    }
+    Connections {
+        target: sidebar.library ? sidebar.library.recent : null
+        function onModelReset() { sidebar.updateRecent(); }
+    }
+    function updateCounts() {
+        const next = {};
+        if (library) for (let i = 0; i < library.folders.count; ++i) {
+            const folder = library.folders.get(i);
+            next[folder.path] = folder.noteCount;
+        }
+        counts = next;
+    }
+    function updateBookmarks() {
+        const next = {};
+        if (library) for (let i = 0; i < library.pinned.count; ++i)
+            next[library.pinned.get(i).path] = true;
+        bookmarked = next;
+    }
+    Component.onCompleted: { updateCounts(); updateBookmarks(); updateRecent(); }
+    Connections {
+        target: sidebar.library ? sidebar.library.folders : null
+        function onModelReset() { sidebar.updateCounts(); }
+    }
+    Connections {
+        target: sidebar.library ? sidebar.library.pinned : null
+        function onModelReset() { sidebar.updateBookmarks(); }
+    }
+    Connections {
+        target: sidebar.workspace
+        function onFolderChanged() {
+            sidebar.view = "files";
+            sidebar.cursor = -1;
+            searchField.clear();
+        }
+    }
+    onViewChanged: {
+        scroller.contentY = 0;
+        cursor = -1;
+        editingPath = "";
+    }
+    function activate(id) {
+        view = id;
+        if (id === "search") focusSearch();
+        else scroller.forceActiveFocus();
+    }
+    function revealFolder(relativePath) {
+        if (library) library.currentTag = "";
+        activate("files");
+        foldersOpen = true;
+        let path = workspace.folderPath;
+        for (const part of relativePath.split("/")) {
+            if (!part || part === ".") continue;
+            path += "/" + part;
+            const folder = workspace.files.find(entry => entry.path === path && entry.directory);
+            if (!folder) return;
+            if (!folder.expanded) workspace.toggleFolder(path);
+        }
+        Qt.callLater(function() {
+            for (let i = 0; i < tree.count; ++i) {
+                if (tree.itemAt(i).modelData.path === path) { selectRow(i); return; }
+            }
+            scroller.contentY = 0;
+        });
+    }
+    function showTag(tag) {
+        if (!library) return;
+        library.currentFolder = "*";
+        library.currentTag = tag;
+        activate("files");
+    }
+    function selectRow(i) {
+        const row = tree.itemAt(i);
+        if (!row) return;
+        cursor = i;
+        if (row.y < scroller.contentY) scroller.contentY = row.y;
+        else if (row.y + row.height > scroller.contentY + scroller.height)
+            scroller.contentY = row.y + row.height - scroller.height;
+    }
+    function beginRename() {
+        if (editingPath !== "") return true;
+        if (!library || !files || !foldersOpen) return false;
+        for (let i = 0; i < tree.count; ++i) {
+            const row = tree.itemAt(i);
+            if ((scroller.activeFocus && cursor >= 0) ? i !== cursor : !row.current) continue;
+            if (!row.modelData.directory && !/\.md$/i.test(row.modelData.path)) return false;
+            selectRow(i);
+            editingPath = row.modelData.path;
+            return true;
+        }
+        return false;
+    }
+    // Reverse siblings only; children must stay beneath the parent.
+    function treeRows(entries) {
+        if (!descending) return entries;
+        const groups = [[]];
+        for (const entry of entries) {
+            const node = { entry: entry, children: [] };
+            groups[entry.depth].push(node);
+            groups[entry.depth + 1] = node.children;
+        }
+        const result = [];
+        function append(nodes) {
+            nodes.sort((a,b) => a.entry.directory === b.entry.directory
+                ? b.entry.name.localeCompare(a.entry.name) : a.entry.directory ? -1 : 1);
+            for (const node of nodes) { result.push(node.entry); append(node.children); }
+        }
+        append(groups[0]);
+        return result;
+    }
     // Each section stays folded or open across restarts.
     property bool pinnedOpen: backend.uiState("pinnedOpen", true)
     property bool recentOpen: backend.uiState("recentOpen", true)
@@ -35,11 +187,13 @@ Rectangle {
     readonly property string currentUrl: current ? current.fileUrl.toString() : ""
 
     function focusSearch() {
+        view = "search";
         searchField.forceActiveFocus();
         searchField.selectAll();
     }
     function openFirstResult() {
-        if (library && resultsRepeater.count > 0) {
+        if (library) {
+            if (!resultsRepeater.count || searchDelay.running || library.searchQuery !== searchField.text) return;
             const first = library.searchResults.get(0);
             if (first) sidebar.openAt(first.url, first.matchStart);
         } else {
@@ -83,43 +237,56 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        // Header: the folder's name, and New note / New folder / Today.
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: ui.barHeight
             Layout.leftMargin: ui.s(8)
-            Layout.rightMargin: ui.s(6)
-            spacing: ui.s(2)
-
+            Layout.rightMargin: ui.s(8)
+            spacing: ui.s(4)
             AbstractButton {
                 id: folderButton
                 objectName: "rootFolderButton"
                 Layout.fillWidth: true
-                Layout.preferredHeight: ui.s(26)
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: ui.s(28)
                 hoverEnabled: true
                 focusPolicy: Qt.NoFocus
-                onClicked: sidebar.chooseFolder()
+                Accessible.name: workspace.folderName || qsTr("Open folder…")
+                onClicked: sidebar.hasFolder ? vaultMenu.popup(folderButton, 0, height) : sidebar.chooseFolder()
                 ToolTip.visible: hovered
                 ToolTip.delay: 450
-                ToolTip.text: sidebar.hasFolder
-                    ? qsTr("%1\nClick to change the notes folder; drop a note here to move it to the top level").arg(workspace.folderPath)
-                    : qsTr("Choose a folder for your notes")
+                ToolTip.text: sidebar.hasFolder ? workspace.folderPath : qsTr("Choose a folder for your notes")
                 background: Rectangle {
                     radius: ui.radiusSmall
                     color: rootDrop.containsDrag ? ui.selected : folderButton.hovered ? ui.hover : "transparent"
                     border.width: rootDrop.containsDrag ? 2 : 0
                     border.color: ui.accent
                 }
-                contentItem: Label {
-                    leftPadding: ui.s(6)
-                    text: workspace.folderName || qsTr("Choose notes folder…")
-                    color: ui.text
-                    font.family: ui.uiFont
-                    font.pixelSize: ui.title
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
-                    textFormat: Text.PlainText
+                contentItem: RowLayout {
+                    spacing: ui.s(6)
+                    Rectangle {
+                        Layout.preferredWidth: ui.s(24); Layout.preferredHeight: ui.s(24)
+                        color: ui.rest; radius: ui.radiusThumb
+                        Label {
+                            anchors.centerIn: parent
+                            text: (workspace.folderName || "O").slice(0,1).toUpperCase()
+                            color: ui.text; font.family: ui.uiFont; font.pixelSize: ui.body
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        objectName: "vaultName"
+                        text: workspace.folderName || qsTr("No vault")
+                        color: ui.text
+                        font.family: ui.uiFont; font.pixelSize: ui.body; font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+                    OutlineIcon {
+                        Layout.preferredWidth: ui.smallIconSize; Layout.preferredHeight: ui.smallIconSize
+                        name: "chevron-down"; color: ui.muted
+                    }
                 }
                 DropArea {
                     id: rootDrop
@@ -132,30 +299,24 @@ Rectangle {
                     }
                 }
             }
-            OutlineIconButton {
-                objectName: "dailyNoteButton"
-                visible: sidebar.library !== null
-                enabled: sidebar.hasFolder
-                iconName: "calendar"; iconColor: ui.text; radius: ui.radiusSmall
-                implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
-                tooltip: qsTr("Today's note · Ctrl+Shift+D")
-                onClicked: sidebar.library.openDailyNote()
-            }
-            OutlineIconButton {
+            SideButton {
                 objectName: "newNoteButton"
-                enabled: sidebar.hasFolder
-                iconName: "plus"; iconColor: ui.text; radius: ui.radiusSmall
-                implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
-                tooltip: qsTr("New note")
+                visible: sidebar.hasFolder
+                iconName: "edit"; tooltip: qsTr("New note")
                 onClicked: sidebar.createRequested(false)
             }
-            OutlineIconButton {
-                enabled: sidebar.hasFolder
-                iconName: "folder-plus"; iconColor: ui.text; radius: ui.radiusSmall
-                implicitWidth: ui.iconButton; implicitHeight: ui.iconButton; iconSize: ui.iconSize
-                tooltip: qsTr("New folder")
-                onClicked: sidebar.createRequested(true)
+            SideButton {
+                visible: sidebar.hasFolder
+                iconName: "search"; tooltip: qsTr("Search notes · Ctrl+Shift+E")
+                onClicked: sidebar.focusSearch()
             }
+        }
+        SidebarTabs {
+            ui: sidebar.ui
+            Layout.fillWidth: true
+            visible: sidebar.hasFolder
+            current: sidebar.view
+            onActivated: function(id) { sidebar.activate(id); }
         }
 
         // Search: a pill-less field with an outline, 28 px.
@@ -165,7 +326,8 @@ Rectangle {
             Layout.rightMargin: ui.s(10)
             Layout.bottomMargin: ui.s(8)
             Layout.preferredHeight: ui.fieldHeight
-            visible: sidebar.hasFolder
+            visible: sidebar.hasFolder && sidebar.searching && !viewMount.active
+            Layout.topMargin: ui.s(8)
             radius: ui.radiusSmall
             color: ui.stripe
             border.width: 1
@@ -197,7 +359,7 @@ Rectangle {
                 Keys.onReturnPressed: sidebar.openFirstResult()
                 Keys.onEscapePressed: {
                     if (text.length > 0) text = "";
-                    else sidebar.dismissed();
+                    else { sidebar.view = "files"; sidebar.dismissed(); }
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
@@ -240,8 +402,62 @@ Rectangle {
             }
         }
 
+        Loader {
+            id: viewMount
+            objectName: "sidebarViewMount"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: sidebar.hasFolder && sidebar.mountedViewSource.toString() !== ""
+            visible: active
+            source: sidebar.mountedViewSource
+            onLoaded: {
+                if ("ui" in item) item.ui = Qt.binding(function() { return sidebar.ui; });
+                if ("library" in item) item.library = Qt.binding(function() { return sidebar.library; });
+                if ("workspace" in item) item.workspace = Qt.binding(function() { return sidebar.workspace; });
+                if ("current" in item) item.current = Qt.binding(function() { return sidebar.current; });
+                if ("sidebar" in item) item.sidebar = sidebar;
+            }
+        }
+
         Flickable {
             id: scroller
+            visible: !viewMount.active
+            activeFocusOnTab: true
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    sidebar.dismissed();
+                    event.accepted = true;
+                    return;
+                }
+                if (!sidebar.files || !tree.count) return;
+                const item = tree.itemAt(sidebar.cursor);
+                if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                    const step = event.key === Qt.Key_Up ? -1 : 1;
+                    sidebar.selectRow(Math.max(0, Math.min(tree.count - 1, sidebar.cursor + step)));
+                } else if (item && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                    if (item.expandable) item.toggled();
+                    else item.clicked();
+                } else if (item && item.expandable &&
+                        ((item.expanded && event.key === Qt.Key_Left) || (!item.expanded && event.key === Qt.Key_Right))) {
+                    item.toggled();
+                } else return;
+                event.accepted = true;
+            }
+            // The handler outlives delegates recreated on folder expansion.
+            DragHandler {
+                id: dragHandler
+                target: null
+                acceptedButtons: Qt.LeftButton
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onActiveChanged: {
+                    if (active && dragGhost.sourcePath !== "") dragGhost.Drag.active = true;
+                    else if (dragGhost.Drag.active) dragGhost.Drag.drop();
+                    if (!active) dragGhost.sourcePath = "";
+                }
+            }
+            TapHandler {
+                onPressedChanged: if (!pressed && !dragHandler.active) dragGhost.sourcePath = ""
+            }
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -307,125 +523,141 @@ Rectangle {
                     visible: sidebar.searching && sidebar.library !== null && resultsRepeater.count === 0
                     width: sections.width
                     padding: ui.s(16)
-                    text: sidebar.library && sidebar.library.indexing ? qsTr("Searching…") : qsTr("No notes match")
+                    text: searchField.text === "" ? "path:  tag:  file:  task:  [prop:value]"
+                        : sidebar.library && sidebar.library.indexing ? qsTr("Searching…") : qsTr("No notes match")
                     color: ui.muted
                     font.family: ui.uiFont; font.pixelSize: ui.small
                     wrapMode: Text.Wrap
                 }
 
-                // A tag picked under Tags narrows to its notes until cleared.
                 SectionHeading {
                     ui: sidebar.ui
-                    visible: !sidebar.searching && sidebar.library !== null && sidebar.library.currentTag !== ""
+                    visible: sidebar.filtered
                     text: sidebar.library ? "#" + sidebar.library.currentTag : ""
-                    open: true
+                    foldable: false
                     actionIcon: "close"
                     actionTooltip: qsTr("Clear tag")
                     onActionClicked: sidebar.library.currentTag = ""
                 }
                 Repeater {
-                    model: !sidebar.searching && sidebar.library && sidebar.library.currentTag !== "" ? sidebar.library.noteList : null
+                    model: sidebar.filtered ? sidebar.library.noteList : null
                     delegate: NoteRow { ui: sidebar.ui }
                 }
-
                 SectionHeading {
                     ui: sidebar.ui
-                    visible: !sidebar.searching && pinnedRepeater.count > 0
-                    text: qsTr("Pinned")
-                    open: sidebar.pinnedOpen
-                    onToggled: sidebar.pinnedOpen = !sidebar.pinnedOpen
-                }
-                Repeater {
-                    id: pinnedRepeater
-                    model: !sidebar.searching && sidebar.library ? sidebar.library.pinned : null
-                    delegate: NoteRow { ui: sidebar.ui; visible: sidebar.pinnedOpen; iconName: "pin" }
-                }
-
-                SectionHeading {
-                    ui: sidebar.ui
-                    visible: !sidebar.searching && recentRepeater.count > 0
+                    visible: recentRepeater.count > 0
                     text: qsTr("Recent")
                     open: sidebar.recentOpen
                     onToggled: sidebar.recentOpen = !sidebar.recentOpen
                 }
                 Repeater {
                     id: recentRepeater
-                    model: !sidebar.searching && sidebar.library ? sidebar.library.recent : null
+                    model: sidebar.files ? sidebar.recentEntries : []
                     delegate: NoteRow {
-                        ui: sidebar.ui
-                        iconName: "clock"
-                        // Five is enough to get back to what was just open;
-                        // the quick switcher has the rest.
-                        visible: sidebar.recentOpen && index < 5
+                        required property var modelData
+                        model: modelData
+                        ui: sidebar.ui; iconName: "clock"
+                        current: false
+                        visible: sidebar.recentOpen
                     }
                 }
-
                 SectionHeading {
                     ui: sidebar.ui
-                    visible: sidebar.hasFolder && (!sidebar.searching || sidebar.library === null)
-                    text: qsTr("Folders")
+                    visible: pinnedRepeater.count > 0 || sidebar.view === "bookmarks"
+                    text: qsTr("Bookmarks")
+                    open: sidebar.pinnedOpen
+                    foldable: sidebar.files
+                    onToggled: sidebar.pinnedOpen = !sidebar.pinnedOpen
+                }
+                Repeater {
+                    id: pinnedRepeater
+                    model: (sidebar.files || sidebar.view === "bookmarks") && sidebar.library ? sidebar.library.pinned : null
+                    delegate: NoteRow {
+                        ui: sidebar.ui; iconName: "star"
+                        visible: sidebar.pinnedOpen || sidebar.view === "bookmarks"
+                        current: sidebar.view === "bookmarks" && model.url.toString() === sidebar.currentUrl
+                    }
+                }
+                SectionHeading {
+                    ui: sidebar.ui
+                    visible: sidebar.hasFolder && sidebar.files
+                    text: qsTr("Files")
                     open: sidebar.foldersOpen
                     onToggled: sidebar.foldersOpen = !sidebar.foldersOpen
+                    actions: [
+                        { id: "sort", icon: "sort", tooltip: sidebar.descending ? qsTr("Sort A to Z") : qsTr("Sort Z to A") },
+                        { id: "note", icon: "plus", tooltip: qsTr("New note") },
+                        { id: "folder", icon: "folder-plus", tooltip: qsTr("New folder") }
+                    ]
+                    onActionTriggered: function(id) {
+                        if (id === "sort") sidebar.descending = !sidebar.descending;
+                        else sidebar.createRequested(id === "folder");
+                    }
                 }
                 Repeater {
                     id: tree
                     objectName: "fileTree"
-                    model: sidebar.foldersOpen && (!sidebar.searching || sidebar.library === null) ? sidebar.workspace.files : []
+                    model: sidebar.foldersOpen && (sidebar.files || (sidebar.searching && !sidebar.library))
+                        ? sidebar.treeRows(sidebar.workspace.files) : []
                     delegate: SidebarRow {
                         id: fileRow
                         required property var modelData
+                        required property int index
                         objectName: "fileRow:" + modelData.name
                         ui: sidebar.ui
                         width: sections.width
-                        visible: sidebar.matchesFilter(modelData)
+                        visible: !sidebar.searching || sidebar.matchesFilter(modelData)
                         height: visible ? implicitHeight : 0
                         label: modelData.directory ? modelData.name : modelData.name.replace(/\.(md|markdown)$/i, "")
                         depth: modelData.depth
+                        indentGuides: true
                         expandable: modelData.directory
                         expanded: modelData.expanded === true
+                        detail: modelData.directory && sidebar.counts[modelData.path] !== undefined ? sidebar.counts[modelData.path] : ""
                         iconName: modelData.directory ? "folder" : "file"
                         current: !modelData.directory && modelData.url.toString() === sidebar.currentUrl
+                        holdsCurrent: expandable && !expanded && sidebar.currentUrl.startsWith(modelData.url.toString() + "/")
+                        keySelected: scroller.activeFocus && sidebar.cursor === index
+                        renaming: sidebar.editingPath === modelData.path
+                        onRenameAccepted: function(name) {
+                            const source = modelData.path;
+                            sidebar.editingPath = "";
+                            if (expandable) sidebar.library.renameFolder(source, name);
+                            else sidebar.library.renameNote(source, name, true);
+                        }
+                        onRenameCanceled: sidebar.editingPath = ""
                         dropTarget: folderDrop.containsDrag
-                        dragTarget: modelData.directory ? null : dragGhost
-                        onToggled: sidebar.workspace.toggleFolder(modelData.path)
-                        onClicked: sidebar.openUrl(modelData.url)
+                        onToggled: {
+                            sidebar.cursor = index;
+                            scroller.forceActiveFocus();
+                            sidebar.workspace.toggleFolder(modelData.path);
+                        }
+                        onClicked: {
+                            sidebar.cursor = index;
+                            const now = Date.now();
+                            const elapsed = now - lastClick;
+                            if (current && elapsed > Qt.styleHints.mouseDoubleClickInterval && elapsed < 1200
+                                    && sidebar.library && /\.md$/i.test(modelData.path)) {
+                                lastClick = 0;
+                                sidebar.editingPath = modelData.path;
+                            } else {
+                                lastClick = now;
+                                sidebar.openUrl(modelData.url);
+                            }
+                        }
+                        property double lastClick: 0
                         onPressedAt: function(px, py) {
-                            const point = mapToItem(sidebar, px, py);
-                            dragGhost.x = point.x;
-                            dragGhost.y = point.y;
+                            dragGhost.sourcePath = expandable ? "" : modelData.path;
+                            dragGhost.label = label;
                         }
-                        onReleased: if (dragGhost.Drag.active) dragGhost.Drag.drop()
-                        onContextRequested: function(px, py) {
-                            if (!modelData.directory)
-                                sidebar.noteMenuRequested({ path: modelData.path, url: modelData.url, title: label }, fileRow, px, py);
-                        }
-                        ToolTip.visible: hovered && !mouseArea.drag.active
+                        onContextRequested: function(px, py) { sidebar.context(modelData, fileRow, px, py); }
+                        ToolTip.visible: hovered && !dragHandler.active && !renaming
                         ToolTip.delay: 700
                         ToolTip.text: modelData.directory ? qsTr("Drop a note here to move it into this folder") : modelData.path
-
-                        Item {
-                            id: dragGhost
-                            parent: sidebar
-                            z: 1000
-                            width: ghostLabel.implicitWidth + ui.s(24)
-                            height: ui.rowHeight
-                            visible: Drag.active
-                            property string sourcePath: fileRow.modelData.path
-                            Drag.active: fileRow.mouseArea.drag.active
-                            Drag.source: dragGhost
-                            Drag.keys: ["omawrite/note"]
-                            Drag.supportedActions: Qt.MoveAction
-                            Drag.proposedAction: Qt.MoveAction
-                            Drag.hotSpot.x: 0
-                            Drag.hotSpot.y: 0
-                            Rectangle { anchors.fill: parent; radius: ui.radiusSmall; color: ui.floating; border.color: ui.outline }
-                            Label {
-                                id: ghostLabel
-                                anchors.centerIn: parent
-                                text: qsTr("Move %1").arg(fileRow.label)
-                                color: ui.text
-                                font.family: ui.uiFont; font.pixelSize: ui.small
-                            }
+                        Timer {
+                            interval: 600
+                            running: folderDrop.containsDrag && !fileRow.expanded
+                            onTriggered: sidebar.workspace.toggleFolder(fileRow.modelData.path)
                         }
                         DropArea {
                             id: folderDrop
@@ -442,27 +674,52 @@ Rectangle {
                         }
                     }
                 }
-                Label {
-                    horizontalAlignment: Text.AlignLeft
-                    visible: sidebar.foldersOpen && sidebar.workspace.files.length === 0 && sidebar.hasFolder
+                Column {
+                    objectName: "emptyVaultLabel"
+                    visible: sidebar.files && sidebar.foldersOpen && sidebar.workspace.files.length === 0 && sidebar.hasFolder
                     width: sections.width
-                    leftPadding: ui.s(16); rightPadding: ui.s(16); topPadding: ui.s(6); bottomPadding: ui.s(6)
-                    text: qsTr("No notes yet. Create one with +.")
-                    color: ui.muted
-                    font.family: ui.uiFont; font.pixelSize: ui.small
-                    wrapMode: Text.Wrap
+                    leftPadding: ui.s(16); rightPadding: ui.s(16); topPadding: ui.s(4)
+                    spacing: ui.s(8)
+                    Label {
+                        width: parent.width - parent.leftPadding - parent.rightPadding
+                        horizontalAlignment: Text.AlignLeft
+                        text: qsTr("No notes yet.")
+                        color: ui.muted
+                        font.family: ui.uiFont; font.pixelSize: ui.body
+                        wrapMode: Text.Wrap
+                    }
+                    // A ghost text button, 24 px: 8 px padding, 0.65 text,
+                    // 0.08 fill and full ink on hover.
+                    AbstractButton {
+                        id: firstNote
+                        objectName: "emptyVaultNewNote"
+                        x: -ui.s(8)
+                        height: ui.s(24)
+                        width: firstNoteLabel.implicitWidth + ui.s(16)
+                        hoverEnabled: true
+                        onClicked: sidebar.createRequested(false)
+                        background: Rectangle { radius: ui.radiusSmall; color: firstNote.down ? ui.selected : firstNote.hovered ? ui.hover : "transparent" }
+                        contentItem: Label {
+                            id: firstNoteLabel
+                            text: qsTr("New note")
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: firstNote.hovered ? ui.text : ui.muted
+                            font.family: ui.uiFont; font.pixelSize: ui.small
+                        }
+                    }
                 }
 
                 SectionHeading {
                     ui: sidebar.ui
-                    visible: !sidebar.searching && tagsRepeater.count > 0
+                    visible: sidebar.view === "tags"
                     text: qsTr("Tags")
                     open: sidebar.tagsOpen
                     onToggled: sidebar.tagsOpen = !sidebar.tagsOpen
                 }
                 Repeater {
                     id: tagsRepeater
-                    model: !sidebar.searching && sidebar.library ? sidebar.library.tags : null
+                    model: sidebar.view === "tags" && sidebar.library ? sidebar.library.tags : null
                     delegate: SidebarRow {
                         required property var model
                         ui: sidebar.ui
@@ -470,38 +727,78 @@ Rectangle {
                         visible: sidebar.tagsOpen
                         height: visible ? implicitHeight : 0
                         iconName: "hash"
-                        label: model.tag
+                        label: model.tag.split("/").pop()
+                        depth: model.tag.split("/").length - 1
+                        indentGuides: true; disclosureColumn: false
                         detail: model.noteCount
                         current: sidebar.library.currentTag === model.tag
-                        onClicked: sidebar.library.currentTag = (current ? "" : model.tag)
+                        onClicked: sidebar.showTag(model.tag)
                     }
                 }
 
-                // Without a folder there is nothing to list yet.
-                Column {
-                    visible: !sidebar.hasFolder
+                Label {
+                    visible: (sidebar.view === "tags" && tagsRepeater.count === 0)
+                        || (sidebar.view === "bookmarks" && pinnedRepeater.count === 0)
                     width: sections.width
-                    topPadding: ui.s(24)
-                    spacing: ui.s(12)
-                    Label {
-                        width: parent.width
-                        leftPadding: ui.s(16); rightPadding: ui.s(16)
-                        text: qsTr("Choose a folder for your notes. You can still open any file in a tab.")
-                        color: ui.muted
-                        font.family: ui.uiFont; font.pixelSize: ui.small
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    Button {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("Choose folder…")
-                        flat: true
-                        font.family: ui.uiFont; font.pixelSize: ui.small
-                        onClicked: sidebar.chooseFolder()
-                    }
+                    padding: ui.s(16)
+                    text: sidebar.view === "tags" ? qsTr("Add #tags to your notes to find them here.")
+                        : qsTr("Right-click a note to bookmark it.")
+                    color: ui.muted
+                    font.family: ui.uiFont; font.pixelSize: ui.small
+                    wrapMode: Text.Wrap
                 }
             }
         }
+        Item {
+            visible: sidebar.hasFolder
+            Layout.fillWidth: true
+            Layout.preferredHeight: ui.statusHeight
+            Rectangle { width: parent.width; height: 1; color: ui.hairline }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: ui.s(8); anchors.rightMargin: ui.s(8)
+                spacing: ui.s(6)
+                SideButton {
+                    iconName: "settings"; tooltip: qsTr("Font settings")
+                    onClicked: sidebar.settingsRequested()
+                }
+                Label {
+                    objectName: "noteCountLabel"
+                    Layout.fillWidth: true
+                    font.features: ui.tabularNumbers
+                    color: ui.muted; font.family: ui.uiFont; font.pixelSize: ui.caption
+                    text: sidebar.library ? qsTr("%Ln notes", "", sidebar.library.noteCount) : ""
+                    elide: Text.ElideRight
+                }
+                SideButton {
+                    objectName: "dailyNoteButton"
+                    visible: sidebar.library !== null
+                    iconName: "calendar"; tooltip: qsTr("Today's note · Ctrl+Shift+D")
+                    onClicked: sidebar.library.openDailyNote()
+                }
+            }
+            Timer {
+                id: busyDelay
+                interval: 400
+                property bool indexing: sidebar.library !== null && sidebar.library.indexing
+                onIndexingChanged: {
+                    if (indexing) restart();
+                    else { stop(); busy.visible = false; }
+                }
+                onTriggered: busy.visible = indexing
+            }
+            ProgressBar {
+                id: busy
+                visible: false; indeterminate: visible
+                anchors.bottom: parent.bottom; width: parent.width; height: ui.s(4)
+            }
+        }
+    }
+    component SideButton: OutlineIconButton {
+        iconColor: sidebar.ui.text; iconSize: sidebar.ui.iconSize
+        implicitWidth: sidebar.ui.iconButton; implicitHeight: sidebar.ui.iconButton
+        fillScale: sidebar.ui.light ? 0.7 : 1
+        radius: sidebar.ui.radiusSmall
     }
 
     // A note from one of the library's lists: its title, with the folder it
@@ -509,7 +806,6 @@ Rectangle {
     component NoteRow: SidebarRow {
         id: noteRow
         required property var model
-        required property int index
         width: sections.width
         height: visible ? implicitHeight : 0
         label: model.title
@@ -518,7 +814,166 @@ Rectangle {
         current: model.url.toString() === sidebar.currentUrl
         onClicked: sidebar.openUrl(model.url)
         onContextRequested: function(px, py) {
-            sidebar.noteMenuRequested({ path: model.path, url: model.url, title: model.title, pinned: model.pinned }, noteRow, px, py);
+            sidebar.context({ path: model.path, url: model.url, name: model.fileName }, noteRow, px, py);
+        }
+    }
+
+    Item {
+        id: dragGhost
+        property string sourcePath
+        property string label
+        visible: Drag.active
+        x: scroller.x + dragHandler.centroid.position.x
+        y: scroller.y + dragHandler.centroid.position.y
+        z: 1000
+        width: ghostLabel.implicitWidth + ui.s(24)
+        height: ui.rowHeight
+        Drag.source: dragGhost
+        Drag.keys: ["omawrite/note"]
+        Drag.supportedActions: Qt.MoveAction
+        Drag.proposedAction: Qt.MoveAction
+        Rectangle { anchors.fill: parent; radius: ui.radiusSmall; color: ui.floating; border.color: ui.outline }
+        Label {
+            id: ghostLabel
+            anchors.centerIn: parent
+            text: qsTr("Move %1").arg(dragGhost.label)
+            textFormat: Text.PlainText
+            color: ui.text
+            font.family: ui.uiFont; font.pixelSize: ui.small
+        }
+    }
+
+    Menu {
+        id: vaultMenu
+        width: Math.max(sidebar.width, ui.s(260))
+        Instantiator {
+            model: sidebar.library ? sidebar.library.recentVaults : []
+            delegate: MenuItem {
+                required property string modelData
+                text: modelData
+                enabled: modelData !== sidebar.workspace.folderPath
+                onTriggered: sidebar.workspace.folder = "file://" + modelData.split("/").map(encodeURIComponent).join("/")
+            }
+            onObjectAdded: function(index, item) { vaultMenu.insertItem(index, item); }
+            onObjectRemoved: function(index, item) { vaultMenu.removeItem(item); }
+        }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Open folder…"); onTriggered: sidebar.chooseFolder() }
+        MenuItem {
+            text: qsTr("Reveal in files")
+            enabled: sidebar.library !== null
+            onTriggered: sidebar.library.revealInFiles(sidebar.workspace.folderPath)
+        }
+    }
+
+    function context(entry, anchor, px, py) {
+        if (!library) return;
+        fileMenu.entry = entry;
+        fileMenu.popup(anchor, px, py);
+    }
+    Menu {
+        id: fileMenu
+        property var entry: ({ path: "", name: "" })
+        readonly property bool folder: entry.directory === true
+        readonly property bool note: !folder && /\.md$/i.test(entry.path)
+        readonly property bool marked: sidebar.bookmarked[entry.path] === true
+        width: ui.s(224)
+        function ask(mode) {
+            actionDialog.mode = mode;
+            actionDialog.path = entry.path;
+            actionDialog.initialText = mode === "rename" ? entry.name.replace(/\.md$/i, "") : "";
+            actionDialog.open();
+        }
+        MenuItem {
+            text: fileMenu.folder ? qsTr("New note") : qsTr("Open in new tab")
+            onTriggered: {
+                if (fileMenu.folder) fileMenu.ask("note");
+                else sidebar.workspace.newTab(fileMenu.entry.url);
+            }
+        }
+        MenuItem {
+            text: fileMenu.folder ? qsTr("New folder") : qsTr("Move to…")
+            enabled: fileMenu.folder || fileMenu.note
+            onTriggered: fileMenu.ask(fileMenu.folder ? "folder" : "move")
+        }
+        MenuItem {
+            text: qsTr("Rename…")
+            enabled: fileMenu.folder || fileMenu.note
+            onTriggered: {
+                const path = fileMenu.entry.path;
+                if (sidebar.files && sidebar.foldersOpen) {
+                    for (let i = 0; i < tree.count; ++i) {
+                        if (tree.itemAt(i).modelData.path !== path) continue;
+                        sidebar.selectRow(i);
+                        fileMenu.close();
+                        Qt.callLater(function() { sidebar.editingPath = path; });
+                        return;
+                    }
+                }
+                fileMenu.ask("rename");
+            }
+        }
+        MenuItem {
+            visible: fileMenu.note
+            height: visible ? implicitHeight : 0
+            text: fileMenu.marked ? qsTr("Remove bookmark") : qsTr("Bookmark")
+            onTriggered: sidebar.library.setPinned(fileMenu.entry.path, !fileMenu.marked)
+        }
+        MenuItem {
+            visible: fileMenu.note
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy link")
+            onTriggered: sidebar.library.copyLink(fileMenu.entry.path)
+        }
+        MenuItem {
+            text: qsTr("Reveal in files")
+            onTriggered: sidebar.library.revealInFiles(fileMenu.entry.path)
+        }
+        MenuSeparator {}
+        MenuItem {
+            enabled: fileMenu.folder || fileMenu.note
+            text: qsTr("Move to trash…")
+            palette.text: sidebar.ui.danger
+            onTriggered: {
+                trash.entry = fileMenu.entry;
+                trash.open();
+            }
+        }
+    }
+    NoteDialog {
+        id: actionDialog
+        parent: Overlay.overlay
+        ui: sidebar.ui
+        containerHeight: sidebar.height
+        containerWidth: sidebar.Window.window ? sidebar.Window.window.width : 1280
+        property string mode
+        property string path
+        title: mode === "folder" ? qsTr("New folder") : mode === "note" ? qsTr("New note")
+             : mode === "move" ? qsTr("Move to…") : qsTr("Rename note")
+        hint: mode === "move" ? qsTr("Enter a folder path, or . for the top level.")
+            : mode === "rename" ? qsTr("Links to it in other notes are updated too.") : path
+        acceptText: mode === "move" ? qsTr("Move") : mode === "rename" ? qsTr("Rename") : qsTr("Create")
+        onAcceptedText: function(value) {
+            if (mode === "folder") sidebar.library.createFolder(path, value);
+            else if (mode === "note") sidebar.library.createNote(path, value);
+            else if (mode === "move") sidebar.moveRequested(path, value);
+            else sidebar.library.renameNote(path, value, true);
+        }
+    }
+    ConfirmDialog {
+        id: trash
+        parent: Overlay.overlay
+        ui: sidebar.ui
+        containerHeight: sidebar.height
+        containerWidth: sidebar.Window.window ? sidebar.Window.window.width : 1280
+        property var entry: ({ name: "" })
+        title: entry.directory ? qsTr("Move folder and contents to trash?") : qsTr("Move note to trash?")
+        message: qsTr("“%1” goes to the desktop's trash, where you can restore it.").arg(entry.name)
+        acceptText: qsTr("Move to trash")
+        destructive: true
+        onConfirmed: {
+            if (entry.directory) sidebar.library.trashFolder(entry.path);
+            else sidebar.library.trashNote(entry.path);
         }
     }
 }

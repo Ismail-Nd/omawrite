@@ -1215,6 +1215,173 @@ private slots:
         QSettings().remove("workspace/folder");
     }
 
+    void sidebarTabsFilterAndRenameInPlace() {
+        QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkdir("Projects"));
+        const QString original = directory.filePath("Alpha.md");
+        writeFile(original, "# Alpha\n\n#project\n");
+        writeFile(directory.filePath("Projects/Next.md"), "Next step\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        QVERIFY(notes.open(original));
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        auto selectTab = [&](const QString &id) {
+            auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:" + id);
+            if (!tab || !tab->isVisible()) return false;
+            QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                              tab->mapToScene(tab->boundingRect().center()).toPoint());
+            return sidebar->property("view").toString() == id;
+        };
+        QVERIFY(selectTab("tags"));
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "showTag", Q_ARG(QVariant, QString("project"))));
+        QTRY_COMPARE(notes.library->noteList()->count(), 1);
+        QCOMPARE(sidebar->property("view").toString(), QString("files"));
+        QVERIFY(selectTab("search"));
+        auto *field = findInWindow<QQuickItem *>(sidebar, "sidebarSearchField");
+        QVERIFY(field && field->hasActiveFocus());
+        field->setProperty("text", "Next");
+        QTRY_COMPARE(notes.library->searchResults()->count(), 1);
+        notes.library->setPinned(original, true);
+        QVERIFY(selectTab("bookmarks"));
+        QTRY_COMPARE(notes.library->pinned()->count(), 1);
+        QVERIFY(selectTab("files"));
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "revealFolder", Q_ARG(QVariant, QString("Projects"))));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(sidebar, "fileRow:Next.md"));
+        auto *row = findInWindow<QQuickItem *>(sidebar, "fileRow:Alpha.md");
+        QVERIFY(row && row->property("current").toBool());
+        notes.editor()->forceActiveFocus();
+        QTest::keyClick(notes.window, Qt::Key_F2);
+        QTRY_VERIFY(row->property("renaming").toBool());
+        auto *rename = findInWindow<QQuickItem *>(row, "renameField");
+        QVERIFY(rename && rename->hasActiveFocus());
+        rename->setProperty("text", "Beta");
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!row->property("renaming").toBool());
+        QVERIFY(QFile::exists(original));
+        QTest::keyClick(notes.window, Qt::Key_F2);
+        QTRY_VERIFY(rename->hasActiveFocus());
+        rename->setProperty("text", "Beta");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists(directory.filePath("Beta.md")));
+        QVERIFY(!QFile::exists(original));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // The open note is marked in one place only: the tree, never Recent or
+    // Bookmarks as well (redesign spec §5.5).
+    void sidebarMarksOneCurrentNote() {
+        QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkdir("Deep"));
+        QVERIFY(QDir(directory.path()).mkpath("Deep/Er/Est"));
+        writeFile(directory.filePath("Alpha.md"), "# Alpha\n");
+        writeFile(directory.filePath("Beta.md"), "# Beta\n");
+        writeFile(directory.filePath("Deep/Er/Est/Gamma.md"), "# Gamma\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QTRY_COMPARE(notes.library->noteCount(), 3);
+        QVERIFY(notes.open(directory.filePath("Beta.md")));
+        QVERIFY(notes.open(directory.filePath("Alpha.md")));
+        notes.library->setPinned(directory.filePath("Alpha.md"), true);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "revealFolder", Q_ARG(QVariant, QString("Deep/Er/Est"))));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(sidebar, "fileRow:Gamma.md"));
+        const auto currentRows = [sidebar] {
+            int marked = 0;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (!item->isVisible()) return;
+                if (item->property("current").toBool() && item->property("label").isValid()) ++marked;
+                for (auto *child : item->childItems()) walk(child);
+            };
+            walk(sidebar);
+            return marked;
+        };
+        // Recent lists Beta, Bookmarks lists Alpha, and only the tree marks Alpha.
+        QTRY_VERIFY(notes.library->recent()->count() >= 2 && notes.library->pinned()->count() == 1);
+        QTest::qWait(50);
+        QCOMPARE(currentRows(), 1);
+        auto *alpha = findInWindow<QQuickItem *>(sidebar, "fileRow:Alpha.md");
+        QVERIFY(alpha && alpha->property("current").toBool());
+        // Deep folders indent 16 px a level with a guide at each.
+        auto *gamma = findInWindow<QQuickItem *>(sidebar, "fileRow:Gamma.md");
+        QCOMPARE(gamma->property("depth").toInt(), 3);
+        QVERIFY(gamma->property("indentGuides").toBool());
+        QVERIFY(notes.open(directory.filePath("Deep/Er/Est/Gamma.md")));
+        QTRY_VERIFY(gamma->property("current").toBool());
+        QCOMPARE(currentRows(), 1);
+        // The Bookmarks view is the one place a bookmark is marked, and only
+        // while it is the note that's open.
+        auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:bookmarks");
+        QVERIFY(tab);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          tab->mapToScene(tab->boundingRect().center()).toPoint());
+        QTRY_COMPARE(sidebar->property("view").toString(), QString("bookmarks"));
+        QCOMPARE(currentRows(), 0);
+        QVERIFY(notes.open(directory.filePath("Alpha.md")));
+        QTRY_COMPARE(currentRows(), 1);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // An empty notes folder says so in Files and counts no notes; with no
+    // folder at all only the vault header shows (redesign spec §5.4).
+    void sidebarShowsEmptyVaultStates() {
+        QTemporaryDir directory;
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        auto *empty = findInWindow<QQuickItem *>(sidebar, "emptyVaultLabel");
+        auto *count = findInWindow<QQuickItem *>(sidebar, "noteCountLabel");
+        auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:files");
+        QVERIFY(empty && count && tab);
+        QTRY_VERIFY(empty->isVisible());
+        QCOMPARE(count->property("text").toString(), QString("0 notes"));
+        QVERIFY(tab->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void sidebarShowsOnlyTheVaultHeaderWithoutAFolder() {
+        QTemporaryDir directory;
+        NotesWindow notes(directory.filePath("missing"));
+        QVERIFY(notes.ok);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:files");
+        auto *count = findInWindow<QQuickItem *>(sidebar, "noteCountLabel");
+        auto *vault = findInWindow<QQuickItem *>(sidebar, "rootFolderButton");
+        QVERIFY(tab && count && vault);
+        QVERIFY(!tab->isVisible());
+        QVERIFY(!count->isVisible());
+        QVERIFY(vault->isVisible());
+        auto *name = findInWindow<QQuickItem *>(sidebar, "vaultName");
+        QVERIFY(name);
+        QCOMPARE(name->property("text").toString(), QString("No vault"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // A wave 2 view mounts in place of the built-in one while its tab is open.
+    void sidebarMountsAViewForItsTab() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Alpha.md"), "# Alpha\n");
+        writeFile(directory.filePath("SearchView.qml"),
+                  "import QtQuick\nItem { objectName: \"mountedSearch\"; property var library; property var sidebar }\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        sidebar->setProperty("searchViewSource", QUrl::fromLocalFile(directory.filePath("SearchView.qml")));
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "activate", Q_ARG(QVariant, QString("search"))));
+        QQuickItem *mounted = nullptr;
+        QTRY_VERIFY((mounted = findInWindow<QQuickItem *>(sidebar, "mountedSearch")));
+        QCOMPARE(qvariant_cast<QObject *>(mounted->property("library")), notes.library);
+        QCOMPARE(qvariant_cast<QObject *>(mounted->property("sidebar")), sidebar);
+        QVERIFY(QMetaObject::invokeMethod(sidebar, "activate", Q_ARG(QVariant, QString("files"))));
+        QTRY_VERIFY(!findInWindow<QQuickItem *>(sidebar, "mountedSearch"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void draggingANoteIntoAFolderMovesItOnDisk() {
         QTemporaryDir directory;
         QDir(directory.path()).mkdir("Projects");

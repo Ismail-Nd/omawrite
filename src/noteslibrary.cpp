@@ -1,9 +1,16 @@
 #include "noteslibrary.h"
+#include "searchquery.h"
 #include "atomicrename.h"
 #include "markdownhighlighter.h"
 #include "workspace.h"
 
+#include <QClipboard>
 #include <QCryptographicHash>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDesktopServices>
+#include <QGuiApplication>
 #include <QDir>
 #include <QEventLoopLocker>
 #include <QSettings>
@@ -39,7 +46,7 @@ bool isTemplate(const QString &relative) {
 NotesModel::NotesModel(const QList<QByteArray> &roles) {
     const QList<QByteArray> common{"path", "url", "relativePath", "folder", "fileName", "title",
         "snippet", "modified", "wordCount", "tags", "links", "pinned", "matchStart",
-        "matchLength", "matchCount", "matchRanges", "score"};
+        "matchLength", "matchCount", "matchRanges", "score", "matches"};
     for (const auto &role : roles.isEmpty() ? common : roles)
         m_roles.insert(Qt::UserRole + 1 + m_roles.size(), role);
 }
@@ -63,24 +70,24 @@ void NotesModel::replace(const Rows &rows) {
 
 void NotesLibrary::Views::build(const NoteIndex &index, const Filters &filters) {
     QMap<QString, int> tagCounts, folderCounts;
-    const QString query = MarkdownHighlighter::searchFolded(filters.search.trimmed());
+    const SearchQuery query(filters.search);
     const QString fuzzy = MarkdownHighlighter::searchFolded(filters.quick.trimmed());
     const auto pinsSet = QSet<QString>(filters.pins.cbegin(), filters.pins.cend());
     for (const auto &note : index.notes) {
         const bool pinned = pinsSet.contains(note.path);
         const auto row = note.row(pinned);
         ++folderCounts[note.folder];
-        for (const auto &tag : note.metadata.tags)
+        for (const auto &tag : note.allTags())
             ++tagCounts[tag];
         if ((filters.folder == "*" || filters.folder == note.folder) &&
-            (filters.tag.isEmpty() || note.metadata.tags.contains(filters.tag)))
+            (filters.tag.isEmpty() || note.hasTag(filters.tag)))
             notes.append(row);
         if (isTemplate(note.relativePath))
             templates.append(row);
         if (index.linksTo(note, filters.current))
             backlinks.append(row);
-        if (!query.isEmpty()) {
-            const auto match = note.search(query, pinned);
+        if (!filters.search.isEmpty()) {
+            const auto match = query.match(note, pinned);
             if (!match.isEmpty())
                 search.append(match);
         }
@@ -168,6 +175,7 @@ void NotesLibrary::switchRoot() {
         return;
     m_index = {};
     m_index.root = m_workspace->folderPath();
+    emit indexChanged();
     m_files.clear();
     m_dirs.clear();
     updateWatchers();
@@ -179,6 +187,7 @@ void NotesLibrary::switchRoot() {
     setCurrentTag({});
     setCurrentFolder("*");
     apply({});
+    rememberVault();
     emit rootPathChanged();
     emit noteCountChanged();
     emit currentPinnedChanged();
@@ -208,6 +217,28 @@ void NotesLibrary::followPath() {
     emit currentPathChanged();
     emit currentPinnedChanged();
     schedule();
+}
+
+void NotesLibrary::rememberVault() {
+    QSettings settings;
+    QStringList vaults = settings.value("notes/recentVaults").toStringList();
+    if (!rootPath().isEmpty()) {
+        vaults.removeAll(rootPath());
+        vaults.prepend(rootPath());
+        while (vaults.size() > 6)
+            vaults.removeLast();
+        if (qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+            settings.setValue("notes/recentVaults", vaults);
+    }
+    // A folder that has gone since stays remembered but isn't offered.
+    QStringList present;
+    for (const QString &vault : std::as_const(vaults))
+        if (QFileInfo(vault).isDir())
+            present.append(vault);
+    if (present != m_recentVaults) {
+        m_recentVaults = present;
+        emit recentVaultsChanged();
+    }
 }
 
 void NotesLibrary::saveHistory() {
@@ -335,6 +366,7 @@ void NotesLibrary::rebuild() {
             if (scan) {
                 const int oldCount = noteCount();
                 m_index = result.index;
+                emit indexChanged();
                 updateWatchers();
                 if (noteCount() != oldCount)
                     emit noteCountChanged();
@@ -362,6 +394,7 @@ void NotesLibrary::apply(const Views &views) {
     m_noteList.replace(views.notes);
     m_searchResults.replace(views.search);
     m_quickResults.replace(views.quick);
+    emit quickResultsReady();
     m_backlinks.replace(views.backlinks);
     m_pinned.replace(views.pins);
     m_recent.replace(views.recent);
@@ -727,4 +760,106 @@ void NotesLibrary::exportHtml(const QString &path) {
 
 void NotesLibrary::exportPdf(const QString &path) {
     exportDocument(path, true);
+}
+
+void NotesLibrary::rememberFolderMove(const QString &from, const QString &to) {
+    const QString prefix = from + '/';
+    for (auto *list : {&m_filters.pins, &m_filters.recent}) {
+        for (int i = list->size() - 1; i >= 0; --i) {
+            if (!list->at(i).startsWith(prefix))
+                continue;
+            if (to.isEmpty())
+                list->removeAt(i);
+            else
+                (*list)[i] = to + '/' + list->at(i).mid(prefix.size());
+        }
+    }
+    saveHistory();
+    emit currentPinnedChanged();
+    m_dirs.insert(QFileInfo(from).absolutePath());
+    m_rescan = true;
+    m_workspace->refresh();
+    schedule();
+}
+
+bool NotesLibrary::openInside(const QString &folder) const {
+    const QString prefix = folder + '/';
+    for (int i = 0; i < m_workspace->rowCount(); ++i) {
+        const QUrl url = m_workspace->documentAt(i)->fileUrl();
+        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).absoluteFilePath().startsWith(prefix))
+            return true;
+    }
+    return false;
+}
+
+void NotesLibrary::renameFolder(const QString &path, const QString &name) {
+    const QString root = rootPath();
+    const QString source = directoryPath(root, path);
+    const QString trimmed = name.trimmed();
+    if (source.isEmpty() || source == root || !validName(trimmed))
+        return fail(tr("Choose a folder and a valid name."));
+    const QString target = QFileInfo(source).absoluteDir().filePath(trimmed);
+    if (target == source) {
+        emit completed("renameFolder", target);
+        return;
+    }
+    if (openInside(source))
+        return fail(tr("Close the notes open from this folder first."));
+    if (!renameWithoutReplacing(source, target))
+        return fail(tr("Could not rename the folder. Something with that name may already be there."));
+    rememberFolderMove(source, target);
+    emit completed("renameFolder", target);
+}
+
+void NotesLibrary::trashFolder(const QString &path) {
+    const QString root = rootPath();
+    const QString folder = directoryPath(root, path);
+    if (folder.isEmpty() || folder == root)
+        return fail(tr("Choose a folder inside your notes folder."));
+    if (openInside(folder))
+        return fail(tr("Close the notes open from this folder first."));
+    background(this, [folder] { return QFile::moveToTrash(folder); }, [this, folder, root](bool ok) {
+        if (!ok)
+            return fail(tr("Could not move %1 to the trash.").arg(folder));
+        if (root == rootPath())
+            rememberFolderMove(folder, {});
+        emit completed("trashFolder", folder);
+    });
+}
+
+void NotesLibrary::revealInFiles(const QString &path) {
+    const QFileInfo info(path);
+    if (!NoteIndex::inside(rootPath(), path) || !info.exists())
+        return fail(tr("Choose a note or folder inside your notes folder."));
+    // The file manager's own interface selects the item; without one, open
+    // the folder it is in.
+    const QString uri = QUrl::fromLocalFile(info.absoluteFilePath()).toString();
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+        "org.freedesktop.FileManager1", info.isDir() && path == rootPath() ? "ShowFolders" : "ShowItems");
+    call << QStringList{uri} << QString();
+    const QUrl fallback = QUrl::fromLocalFile(info.isDir() && path == rootPath() ? path : info.absolutePath());
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher, fallback] {
+        if (watcher->isError())
+            QDesktopServices::openUrl(fallback);
+        watcher->deleteLater();
+    });
+}
+
+QString NotesLibrary::copyLink(const QString &path) {
+    if (!validNote(rootPath(), path)) {
+        fail(tr("Choose a note inside your notes folder."));
+        return {};
+    }
+    QString target = m_index.linkTextFor(path);
+    if (target.isEmpty()) {
+        target = QDir(rootPath()).relativeFilePath(path);
+        target.chop(QFileInfo(path).suffix().size() + 1);
+    }
+    const QString link = "[[" + target + "]]";
+    if (auto *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(link);
+    emit completed("copyLink", path);
+    return link;
 }

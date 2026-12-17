@@ -51,9 +51,13 @@ class NotesLibrary : public QObject {
     Q_PROPERTY(NotesModel *pinned READ pinned CONSTANT)
     Q_PROPERTY(NotesModel *recent READ recent CONSTANT)
     Q_PROPERTY(NotesModel *templates READ templates CONSTANT)
+    // Folders opened as the notes folder before, most recent first, for the
+    // sidebar's vault menu.
+    Q_PROPERTY(QStringList recentVaults READ recentVaults NOTIFY recentVaultsChanged)
 
 public:
     explicit NotesLibrary(Workspace *workspace);
+    const NoteIndex &index() const { return m_index; }
     QString rootPath() const { return m_index.root; }
     bool indexing() const { return m_indexing; }
     int noteCount() const { return m_index.notes.size(); }
@@ -79,6 +83,7 @@ public:
     NotesModel *pinned() { return &m_pinned; }
     NotesModel *recent() { return &m_recent; }
     NotesModel *templates() { return &m_templates; }
+    QStringList recentVaults() const { return m_recentVaults; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setPinned(const QString &path, bool pinned);
@@ -93,8 +98,18 @@ public:
     Q_INVOKABLE void createFromTemplate(const QString &templatePath, const QString &folder, const QString &title);
     Q_INVOKABLE void exportHtml(const QString &path);
     Q_INVOKABLE void exportPdf(const QString &path);
+    // The sidebar's file actions: folders rename and go to the trash like
+    // notes do, refusing while a note inside is open in a tab.
+    Q_INVOKABLE void renameFolder(const QString &path, const QString &name);
+    Q_INVOKABLE void trashFolder(const QString &path);
+    // Shows a note or folder in the file manager, selected when it can be.
+    Q_INVOKABLE void revealInFiles(const QString &path);
+    // Puts a [[link]] to the note on the clipboard: its name, or its path in
+    // the notes folder when another note has the same name.
+    Q_INVOKABLE QString copyLink(const QString &path);
 
 signals:
+    void indexChanged();
     void rootPathChanged();
     void indexingChanged();
     void noteCountChanged();
@@ -105,7 +120,9 @@ signals:
     void sortByChanged();
     void searchQueryChanged();
     void quickQueryChanged();
+    void quickResultsReady();
     void errorChanged();
+    void recentVaultsChanged();
     void failed(const QString &message);
     void completed(const QString &action, const QString &path);
 
@@ -129,6 +146,9 @@ private:
     void updateWatchers();
     void fail(const QString &message);
     void rememberMove(const QString &from, const QString &to);
+    void rememberFolderMove(const QString &from, const QString &to);
+    bool openInside(const QString &folder) const;
+    void rememberVault();
     void create(const QString &action, const QString &folder, const QString &title, const QString &source = {});
     void exportDocument(const QString &path, bool pdf);
     Workspace *m_workspace;
@@ -136,6 +156,7 @@ private:
     NoteIndex m_index;
     Filters m_filters;
     QString m_error, m_settingsKey;
+    QStringList m_recentVaults;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QSet<QString> m_files, m_dirs;
