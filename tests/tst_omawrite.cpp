@@ -1002,6 +1002,44 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    // The sidebar, its sections, the inspector and typewriter scrolling come
+    // back as they were left; focus mode never does.
+    void remembersTheWindowLayout() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Note.md"), "# Note\n");
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui"); });
+        {
+            NotesWindow notes(directory.path());
+            QVERIFY(notes.ok);
+            notes.keepUiState = true;
+            auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+            QVERIFY(sidebar);
+            QCOMPARE(notes.window->property("sidebarVisible").toBool(), true);
+            QCOMPARE(notes.window->property("inspectorVisible").toBool(), false);
+            QCOMPARE(sidebar->property("foldersOpen").toBool(), true);
+            QTest::keyClick(notes.window, Qt::Key_I, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(notes.window->property("inspectorVisible").toBool());
+            QTest::keyClick(notes.window, Qt::Key_Backslash, Qt::ControlModifier);
+            QTRY_VERIFY(!notes.window->property("sidebarVisible").toBool());
+            sidebar->setProperty("foldersOpen", false);
+            sidebar->setProperty("tagsOpen", false);
+            notes.window->setProperty("typewriterMode", true);
+            notes.window->setProperty("focusMode", true);
+        }
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        QVERIFY(sidebar);
+        QCOMPARE(notes.window->property("sidebarVisible").toBool(), false);
+        QCOMPARE(notes.window->property("inspectorVisible").toBool(), true);
+        QCOMPARE(notes.window->property("typewriterMode").toBool(), true);
+        QCOMPARE(notes.window->property("focusMode").toBool(), false);
+        QCOMPARE(sidebar->property("foldersOpen").toBool(), false);
+        QCOMPARE(sidebar->property("tagsOpen").toBool(), false);
+        QCOMPARE(sidebar->property("pinnedOpen").toBool(), true);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void englishCatalogListsEveryString() {
         // en.json is what translators work from: every text the sources
         // translate is in it, as itself or, when counted, as its English
@@ -4604,7 +4642,8 @@ private:
             object.reset();
             qunsetenv("OMAWRITE_NOTES_FOLDER");
             QSettings().remove("workspace/folder");
-            QSettings().remove("ui");
+            if (!keepUiState)
+                QSettings().remove("ui");
         }
         QString currentPath() const {
             auto *workspace = qobject_cast<Workspace *>(const_cast<Backend &>(backend).workspace());
@@ -4635,6 +4674,7 @@ private:
         QScopedPointer<QObject> object;
         QQuickWindow *window = nullptr;
         bool ok = false;
+        bool keepUiState = false;
     };
     static Workspace *workspaceOf(NotesWindow &notes) {
         return qobject_cast<Workspace *>(notes.backend.workspace());

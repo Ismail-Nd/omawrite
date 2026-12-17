@@ -23,10 +23,15 @@ Rectangle {
     color: ui.panel
     readonly property bool hasFolder: workspace.folder.toString() !== ""
     readonly property bool searching: searchField.text.length > 0
-    property bool pinnedOpen: true
-    property bool recentOpen: true
-    property bool foldersOpen: true
-    property bool tagsOpen: true
+    // Each section stays folded or open across restarts.
+    property bool pinnedOpen: backend.uiState("pinnedOpen", true)
+    property bool recentOpen: backend.uiState("recentOpen", true)
+    property bool foldersOpen: backend.uiState("foldersOpen", true)
+    property bool tagsOpen: backend.uiState("tagsOpen", true)
+    onPinnedOpenChanged: backend.setUiState("pinnedOpen", pinnedOpen)
+    onRecentOpenChanged: backend.setUiState("recentOpen", recentOpen)
+    onFoldersOpenChanged: backend.setUiState("foldersOpen", foldersOpen)
+    onTagsOpenChanged: backend.setUiState("tagsOpen", tagsOpen)
     readonly property string currentUrl: current ? current.fileUrl.toString() : ""
 
     function focusSearch() {

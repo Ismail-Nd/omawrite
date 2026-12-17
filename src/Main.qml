@@ -21,10 +21,15 @@ ApplicationWindow {
     readonly property color pageColor: current.themeBackground
     readonly property color textColor: current.themeForeground
     readonly property color accentColor: current.themeAccent
-    property bool sidebarVisible: true
-    property bool inspectorVisible: false
+    // The sidebar, inspector and typewriter scrolling come back as they were
+    // left; focus mode always starts off, so the window never opens bare.
+    property bool sidebarVisible: backend.uiState("sidebarVisible", true)
+    property bool inspectorVisible: backend.uiState("inspectorVisible", false)
     property bool focusMode: false
-    property bool typewriterMode: false
+    property bool typewriterMode: backend.uiState("typewriterMode", false)
+    onSidebarVisibleChanged: backend.setUiState("sidebarVisible", sidebarVisible)
+    onInspectorVisibleChanged: backend.setUiState("inspectorVisible", inspectorVisible)
+    onTypewriterModeChanged: backend.setUiState("typewriterMode", typewriterMode)
     property bool closingAll: false
     property bool closeConfirmed: false
     title: (current.modified ? "* " : "") + current.fileName + " — Omawrite"
