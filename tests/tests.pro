@@ -30,3 +30,7 @@ HEADERS += ../src/atomicrename.h
 
 # The window tests load qrc:/ icons and catalogs as the app does.
 RESOURCES += ../src/resources.qrc
+HEADERS += ../src/searchquery.h
+SOURCES += ../src/searchquery.cpp
+HEADERS += ../src/vaultindex.h
+SOURCES += ../src/vaultindex.cpp

@@ -24,6 +24,7 @@
 #include "systemtheme.h"
 #include "translator.h"
 #include "noteslibrary.h"
+#include "vaultindex.h"
 #include "workspace.h"
 
 #define OMAWRITE_VERSION "0.7.2"
@@ -128,7 +129,9 @@ int main(int argc, char *argv[]) {
     // The chrome speaks in the desktop's monospace font, as fontconfig names it.
     engine.rootContext()->setContextProperty(QStringLiteral("systemFontFamily"), QFontInfo(QFont(QStringLiteral("monospace"))).family());
     auto *workspace = qobject_cast<Workspace *>(backend.workspace());
-    engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
+    auto *library = new NotesLibrary(workspace);
+    engine.rootContext()->setContextProperty("notes", library);
+    engine.rootContext()->setContextProperty("vault", new VaultIndex(library));
 
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty()) {

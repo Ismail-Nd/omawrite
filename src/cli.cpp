@@ -1,6 +1,6 @@
 #include "cli.h"
 
-#include "markdownhighlighter.h"
+#include "searchquery.h"
 #include "noteindex.h"
 #include "workspace.h"
 
@@ -16,8 +16,8 @@ QString Cli::usage() {
     return QStringLiteral(
         "Usage: omawrite [FILE]\n"
         "       omawrite notes list [--json]\n"
-        "       omawrite notes search <query> [--json]\n"
-        "       omawrite notes backlinks <file> [--json]\n"
+        "       omawrite notes search <query> [--case] [--json]\n"
+        "       omawrite notes backlinks <file> [--unlinked] [--json]\n"
         "\n"
         "Opens FILE, a Markdown file, or an empty document without one. Omawrite\n"
         "is a graphical app and keeps running until its window is closed.\n"
@@ -70,6 +70,8 @@ int Cli::runNotes(QStringList arguments, QTextStream &out, QTextStream &err) {
         return 1;
     };
     const QString command = arguments.value(0);
+    const bool sensitive = command == "search" && arguments.removeAll("--case") > 0;
+    const bool mentions = command == "backlinks" && arguments.removeAll("--unlinked") > 0;
     const QString value = arguments.value(1);
     if (!(command == "list" && arguments.size() == 1) &&
         !((command == "search" || command == "backlinks") && arguments.size() == 2 &&
@@ -86,22 +88,33 @@ int Cli::runNotes(QStringList arguments, QTextStream &out, QTextStream &err) {
     const QString target = command == "backlinks" ? index.resolve(value) : QString();
     if (command == "backlinks" && target.isEmpty())
         return fail("Note not found: " + value);
-    const QString query = MarkdownHighlighter::searchFolded(value);
+    NoteIndex::Rows results;
+    if (command == "search") {
+        const SearchQuery query(value, sensitive);
+        if (!query.error().isEmpty())
+            return fail(query.error());
+        results = query.search(index);
+    } else if (command == "backlinks") {
+        results = mentions ? index.mentions(target) : index.inbound(target);
+    } else {
+        for (const auto &note : std::as_const(index.notes))
+            results.append(note.row());
+    }
     QJsonArray rows;
-    for (const auto &note : std::as_const(index.notes)) {
-        if (command == "backlinks" && !index.linksTo(note, target))
-            continue;
-        auto row = command == "search" ? note.search(query) : note.row();
-        if (row.isEmpty())
-            continue;
+    for (auto &row : results) {
         if (json) {
             row.remove("pinned");
             rows.append(QJsonObject::fromVariantMap(row));
         } else {
-            out << note.relativePath << '\t' << note.title;
-            if (command == "search")
-                out << '\t' << row.value("snippet").toString();
+            out << row.value("relativePath").toString() << '\t' << row.value("title").toString();
+            if (command != "list")
+                out << '\t' << row.value("matchCount").toInt();
             out << '\n';
+            const auto matches = row.value("matches").toList();
+            for (const auto &match : matches) {
+                const auto hit = match.toMap();
+                out << "  " << hit.value("line").toInt() + 1 << ':' << hit.value("context").toString() << '\n';
+            }
         }
     }
     if (json)

@@ -30,3 +30,7 @@ SOURCES += src/noteindex.cpp
 HEADERS += src/noteslibrary.h
 SOURCES += src/noteslibrary.cpp
 HEADERS += src/atomicrename.h
+HEADERS += src/searchquery.h
+SOURCES += src/searchquery.cpp
+HEADERS += src/vaultindex.h
+SOURCES += src/vaultindex.cpp

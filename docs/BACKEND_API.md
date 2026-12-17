@@ -154,8 +154,9 @@ Translations: `scripts/i18n-extract.py` now reads `tr()` in the C++ sources as w
 
 ## Wave 1 index (W1-D)
 
-A second global context property, `vault` (C++ `VaultIndex`, in `src/noteindex.*`), reads the same index snapshot as
-`notes` (no second scan) and adds links with anchors, unlinked mentions, nested tags, headings and block ids, typed
+A second global context property, `vault` (C++ `VaultIndex`, in `src/vaultindex.*`; the index itself is `NoteIndex` in
+`src/noteindex.*`, queries in `src/searchquery.*`), reads the same index snapshot as `notes` (`notes.index()`, refreshed on
+`notes.indexChanged()`, no second scan) and adds links with anchors, unlinked mentions, nested tags, headings and block ids, typed
 properties and operator search. It follows `notes.currentPath`. Everything slow (unlinked mentions, search) runs on a
 worker thread; results arrive through the models below. Until the app registers it, guard with
 `typeof vault !== "undefined"`. All positions are zero-based UTF-16 offsets into the note's text; `line` is zero-based.
@@ -234,14 +235,14 @@ Matching ignores case and diacritics unless case sensitive.
 
 | QML example | Returns |
 |---|---|
-| `vault.resolve("Plan#Goals", fromPath)` | Absolute path or `""`. Obsidian rules: path relative to `fromPath` or the root, then shortest-path match by file name (`a/Plan` matches `…/a/Plan.md`), case-insensitive; ties prefer the source's folder, then the shortest path; then `aliases:`; then a note's first heading. `fromPath` may be `""` |
+| `vault.resolve("Plan#Goals", fromPath)` | Absolute path or `""`. Obsidian rules: path relative to `fromPath` or the root, then shortest-path match by file name (`a/Plan` matches `…/a/Plan.md`), case-insensitive; ties prefer the source's folder, then the shortest path, then path order; then `aliases:`; then a note's first heading. `fromPath` may be `""` |
 | `vault.resolveAnchor("Plan#Goals", fromPath)` | `{path, position, line}` where position is the heading's (or `^block`'s) start, 0 without an anchor or when it isn't found; `{}` when the note doesn't resolve. `[[#Heading]]` resolves in `fromPath` |
 | `vault.headingsOf("Plan", fromPath)` | `[{title, level, position, line}]` for `[[Plan#` completion |
 | `vault.blocksOf("Plan", fromPath)` | `[{id, text, position, line}]` for `[[Plan#^`/`[[Plan^` completion |
 | `vault.linkTextFor(path, fromPath)` | The shortest unique link text for `path`: the file stem if unique, else the shortest path suffix that is (`b/Plan`); what to write inside `[[…]]` |
 | `vault.propertiesOf(path)` | Same rows as `properties` for any note |
 | `vault.propertyType(key)` | The registered or inferred type |
-| `vault.setPropertyType(key, type)` | Records the type in `<vault>/.omawrite/types.json` (atomic write); returns false on failure |
+| `vault.setPropertyType(key, type)` | Records the type in `<vault>/.omawrite/types.json` (Obsidian's shape, `{"types": {"key": "number"}}`, other keys kept; atomic write, then the library rescans); returns false for an unknown type or a failed write. Keys are case-folded |
 | `vault.notesWithTag("project")` | Absolute paths of notes tagged `project` or `project/…` |
 | `vault.graph()` | `{nodes: [{path, title, tags, links}], edges: [{source, target}]}` (paths; `links` = degree) for the graph |
 

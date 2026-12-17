@@ -28,6 +28,8 @@
 #include "backend.h"
 #include "workspace.h"
 #include "noteslibrary.h"
+#include "vaultindex.h"
+#include "searchquery.h"
 #include "translator.h"
 #include "markdownhighlighter.h"
 
@@ -266,6 +268,289 @@ private slots:
         notes.setCurrentFolder("*");
         notes.setCurrentTag("#ART");
         QTRY_COMPARE(notes.noteList()->get(0).value("path").toString(), path);
+    }
+
+    void tracksVaultLinksAnchorsAndUnlinkedMentions() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("One"));
+        QVERIFY(QDir(dir.path()).mkpath("Two"));
+        const QString plan = dir.filePath("One/Plan.md");
+        const QString ref = dir.filePath("One/Ref.md");
+        const QString other = dir.filePath("Two/Plan.md");
+        writeFile(plan, "---\naliases: [Journey]\ntags: [route/sea, route/land]\n"
+                        "started: 2026-01-03\nbudget: 12\nready: true\n---\n# Voyage\n## Goal\nHome ^finish\n");
+        writeFile(other, "# Other\n");
+        writeFile(ref, "---\ntitle: Journey\n---\n![[Journey#Goal|Read]] [end](Plan.md#^finish)\n"
+                       "Journey starts. Voyage soon. Planned.\n`Journey`\nhttps://example.org/Journey\n"
+                       "~~~\nJourney\n~~~\n");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        QCOMPARE(index.resolve("Plan", ref), plan);
+        QCOMPARE(index.resolve("journey"), plan);
+        QCOMPARE(index.resolve("TWO/plan"), other);
+        QCOMPARE(index.linkTextFor(plan), "One/Plan");
+        QCOMPARE(index.resolveAnchor("Journey#Goal", ref).value("line").toInt(), 8);
+        QCOMPARE(index.resolveAnchor("[[#^finish]]", plan).value("line").toInt(), 9);
+        QCOMPARE(index.outgoing(ref).size(), 1);
+        QCOMPARE(index.outgoing(ref).first().value("count").toInt(), 2);
+        const auto hits = index.inbound(plan).first().value("matches").toList();
+        QCOMPARE(hits.size(), 2);
+        QVERIFY(hits.first().toMap().value("embed").toBool());
+        QCOMPARE(hits.first().toMap().value("display").toString(), "Read");
+        QCOMPARE(hits.last().toMap().value("anchor").toString(), "^finish");
+        const auto mentions = index.mentions(plan);
+        QCOMPARE(mentions.size(), 1);
+        QCOMPARE(mentions.first().value("matchCount").toInt(), 2);
+        QCOMPARE(index.tagTree().size(), 3);
+        QCOMPARE(index.tagTree().first().value("noteCount").toInt(), 1);
+        QCOMPARE(index.propertyType("budget"), "number");
+        QCOMPARE(index.propertyType("started"), "date");
+        QCOMPARE(index.propertyType("ready"), "checkbox");
+        QVERIFY(index.setPropertyType("budget", "text"));
+        writeFile(ref, "# No more links\n");
+        index.update({ref});
+        QCOMPARE(index.propertyType("budget"), "text");
+        QVERIFY(index.inbound(plan).isEmpty());
+    }
+
+    void evaluatesGroupedSearchOperators() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Plan.md"), "---\nstatus: In progress\ntags: [art/design]\nempty:\n---\n"
+                  "# Overview\nCafé apple\norange\n\n- [ ] Send draft\n- [x] Send fee\n## Next\nPear\n");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        const auto matches = [&](const QString &query) { return SearchQuery(query).search(index).size(); };
+        QCOMPARE(matches("file:plan tag:#art [status:\"In progress\"] [empty:null]"), 1);
+        QCOMPARE(matches("tag:ar"), 0);
+        QCOMPARE(matches("line:(cafe orange)"), 0);
+        QCOMPARE(matches("block:(cafe orange)"), 1);
+        QCOMPARE(matches("section:(apple pear)"), 0);
+        QCOMPARE(matches("task-todo:(send fee)"), 0);
+        QCOMPARE(matches("task-done:(send fee) -(apple OR pear)"), 0);
+        QCOMPARE(matches("task-done:/f.e/ OR no-such-term"), 1);
+        QCOMPARE(matches("match-case:cafe"), 0);
+        QCOMPARE(matches("path:plan content:pear"), 1);
+        QCOMPARE(matches("content:plan"), 0);
+        QVERIFY(!SearchQuery("line:(one").error().isEmpty());
+        QVERIFY(!SearchQuery("/[/").error().isEmpty());
+    }
+
+    void resolvesSharedNamesAndKeepsObsidianTypes() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("a/deep"));
+        QVERIFY(QDir(dir.path()).mkpath("b"));
+        writeFile(dir.filePath("a/deep/Plan.md"), "# Deep\n");
+        writeFile(dir.filePath("b/Plan.md"), "---\nscore: 3\n---\n# B\n");
+        writeFile(dir.filePath("b/Ref.md"), "[[plan]]\n");
+        writeFile(dir.filePath("Top.md"), "[[Plan]] [[deep/plan]] [[Ghost]]\n");
+        QVERIFY(QDir(dir.path()).mkpath(".omawrite"));
+        writeFile(dir.filePath(".omawrite/types.json"), R"({"types":{"score":"text"},"other":1})");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        // The source's own folder wins, then the shortest path.
+        QCOMPARE(index.resolve("plan", dir.filePath("b/Ref.md")), dir.filePath("b/Plan.md"));
+        QCOMPARE(index.resolve("Plan", dir.filePath("Top.md")), dir.filePath("b/Plan.md"));
+        QCOMPARE(index.resolve("deep/plan", dir.filePath("Top.md")), dir.filePath("a/deep/Plan.md"));
+        QCOMPARE(index.linkTextFor(dir.filePath("a/deep/Plan.md")), "deep/Plan");
+        QCOMPARE(index.outgoing(dir.filePath("Top.md")).last().value("resolved").toBool(), false);
+        // A new note re-resolves every link; an edit only the edited note's.
+        writeFile(dir.filePath("Ghost.md"), "# Ghost\n");
+        index.update({dir.filePath("Ghost.md")});
+        QCOMPARE(index.inbound(dir.filePath("Ghost.md")).size(), 1);
+        writeFile(dir.filePath("Top.md"), "[[Plan]]\n");
+        index.update({dir.filePath("Top.md")});
+        QVERIFY(index.inbound(dir.filePath("Ghost.md")).isEmpty());
+        QVERIFY(index.inbound(dir.filePath("a/deep/Plan.md")).isEmpty());
+        QCOMPARE(index.inbound(dir.filePath("b/Plan.md")).size(), 2);
+        QCOMPARE(index.propertyType("score"), "text");
+        QVERIFY(index.setPropertyType("score", "number"));
+        const auto saved = QJsonDocument::fromJson(readFile(dir.filePath(".omawrite/types.json"))).object();
+        QCOMPARE(saved.value("types").toObject().value("score").toString(), "number");
+        QCOMPARE(saved.value("other").toInt(), 1);
+        QVERIFY(!index.setPropertyType("score", "colour"));
+        const auto parsed = MarkdownMetadata::parse(
+            "---\ntitle: \"Quoted: yes\" # note\nlist:\n  - one\n  - 'two'\nflow: [a, \"b, c\"]\nnone:\n---\n"
+            "Para ^p1\n\n- [ ] open\n- [x] shut\n");
+        QCOMPARE(parsed.property("title")->value.toString(), "Quoted: yes");
+        QCOMPARE(parsed.property("LIST")->value.toStringList(), QStringList({"one", "two"}));
+        QCOMPARE(parsed.property("flow")->value.toStringList(), QStringList({"a", "b, c"}));
+        QVERIFY(!parsed.property("none")->value.isValid());
+        QCOMPARE(parsed.blocks.size(), 1);
+        QCOMPARE(parsed.blocks.first().id, "p1");
+        QCOMPARE(parsed.tasks.size(), 2);
+        QVERIFY(!parsed.tasks.first().done && parsed.tasks.last().done);
+    }
+
+    void refreshesVaultModelsAndDiscardsStaleSearches() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const auto plan = dir.filePath("Plan.md");
+        writeFile(plan, "# Trip\n## Places\n#work/travel\n");
+        writeFile(dir.filePath("Reference.md"), "[[Plan]]\nTrip\n");
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary notes(workspace);
+        VaultIndex vault(&notes);
+        backend.open(QUrl::fromLocalFile(plan));
+        QTRY_COMPARE(vault.backlinks()->count(), 1);
+        QCOMPARE(vault.headings()->count(), 2);
+        QCOMPARE(vault.notesWithTag("work"), QStringList{plan});
+        QCOMPARE(vault.unlinked()->count(), 0);
+        vault.setUnlinkedEnabled(true);
+        QTRY_COMPARE(vault.unlinked()->count(), 1);
+        vault.setSearchQuery("file:reference");
+        vault.setSearchQuery("tag:work");
+        QTRY_COMPARE(vault.searchNoteCount(), 1);
+        QCOMPARE(vault.searchResults()->get(0).value("path").toString(), plan);
+        vault.setSearchQuery("unclosed (");
+        QTRY_VERIFY(!vault.searchError().isEmpty());
+        QCOMPARE(vault.searchNoteCount(), 0);
+        vault.setSearchQuery("");
+        QVERIFY(vault.searchError().isEmpty());
+    }
+
+    // 5,000 generated notes: full index < 2 s, an edit < 50 ms, a search < 100 ms.
+    // Generous limits keep a loaded CI machine green; the timings are printed.
+    void indexesFiveThousandNotesQuickly() {
+        QTemporaryDir dir;
+        const int count = 5000;
+        for (int folder = 0; folder < 50; ++folder)
+            QVERIFY(QDir(dir.path()).mkpath(QString("Area %1").arg(folder)));
+        const auto notePath = [&](int i) { return dir.filePath(QString("Area %1/Note %2.md").arg(i % 50).arg(i)); };
+        for (int i = 0; i < count; ++i) {
+            QString text = QString("---\ntags: [area/a%1]\npriority: %2\n---\n# Note %3\n").arg(i % 50).arg(i % 5).arg(i);
+            for (int p = 0; p < 12; ++p)
+                text += QString("Paragraph %1 talks about apples, pears and the harbour. See [[Note %2]] and "
+                                "[[Note %3#Section 2|there]]. #topic/t%4\n\n").arg(p).arg((i * 7 + p) % count)
+                            .arg((i + p + 1) % count).arg(p);
+            text += "## Section 2\n- [ ] task for Note " + QString::number(i) + "\n- [x] done ^b" + QString::number(i) + "\n";
+            writeFile(notePath(i), text.toUtf8());
+        }
+        NoteIndex index;
+        index.root = dir.path();
+        QElapsedTimer timer;
+        timer.start();
+        index.update();
+        const qint64 full = timer.elapsed();
+        QCOMPARE(index.notes.size(), count);
+
+        writeFile(notePath(42), "# Note 42\nNow about kiwis and [[Note 7]]. Note 7 says so too.\n");
+        timer.restart();
+        index.update({notePath(42)});
+        const qint64 incremental = timer.elapsed();
+        QCOMPARE(index.notes.value(notePath(42)).metadata.links.size(), 1);
+
+        timer.restart();
+        const auto results = SearchQuery("harbour tag:#area/a3 -kiwis").search(index);
+        const qint64 search = timer.elapsed();
+        QCOMPARE(results.size(), count / 50);
+
+        timer.restart();
+        const auto operators = SearchQuery("line:(apples \"the harbour\") task-todo:task [priority:2]").search(index);
+        const qint64 scoped = timer.elapsed();
+        QCOMPARE(operators.size(), count / 5 - 1); // Note 42, priority 2, was rewritten above
+
+        timer.restart();
+        const auto inbound = index.inbound(notePath(7));
+        const qint64 backlinks = timer.elapsed();
+        QVERIFY(!inbound.isEmpty());
+
+        timer.restart();
+        const auto mentions = index.mentions(notePath(7));
+        const qint64 unlinked = timer.elapsed();
+        QVERIFY(!mentions.isEmpty());
+
+        qInfo("index %d notes: full %lld ms, incremental %lld ms, search %lld ms, scoped search %lld ms, "
+              "backlinks %lld ms, unlinked mentions %lld ms",
+              count, full, incremental, search, scoped, backlinks, unlinked);
+        QVERIFY2(full < 4000, qPrintable(QString::number(full)));
+        QVERIFY2(incremental < 100, qPrintable(QString::number(incremental)));
+        QVERIFY2(search < 200, qPrintable(QString::number(search)));
+    }
+
+    void searchesAndListsMentionsFromTheCommandLine() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        QSettings().setValue("workspace/folder", QUrl::fromLocalFile(dir.path()));
+        writeFile(dir.filePath("Plan.md"), "---\nstatus: open\n---\n# Plan\n- [ ] Call Bob\n");
+        writeFile(dir.filePath("Notes.md"), "Bob asked about the plan.\n[[Plan]]\n");
+        const auto run = [&](QStringList args, QString *text = nullptr) {
+            QString output, error;
+            QTextStream out(&output), err(&error);
+            const int code = Cli::runNotes(args, out, err);
+            out.flush();
+            if (text)
+                *text = output + error;
+            return code;
+        };
+        QString output;
+        QCOMPARE(run({"search", "task-todo:bob [status:open]", "--json"}, &output), 0);
+        auto rows = QJsonDocument::fromJson(output.toUtf8()).array();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().toObject().value("relativePath").toString(), "Plan.md");
+        QCOMPARE(rows.first().toObject().value("matches").toArray().first().toObject().value("line").toInt(), 4);
+        QCOMPARE(run({"search", "match-case:bob", "--json"}, &output), 0);
+        QCOMPARE(QJsonDocument::fromJson(output.toUtf8()).array().size(), 0);
+        QCOMPARE(run({"search", "Bob", "--case"}, &output), 0);
+        QVERIFY(output.contains("Notes.md\tNotes\t1\n  1:Bob asked"));
+        QCOMPARE(run({"search", "(broken"}, &output), 1);
+        QCOMPARE(run({"backlinks", "Plan", "--unlinked", "--json"}, &output), 0);
+        rows = QJsonDocument::fromJson(output.toUtf8()).array();
+        QCOMPARE(rows.size(), 1);
+        const auto hit = rows.first().toObject().value("matches").toArray().first().toObject();
+        QCOMPARE(hit.value("context").toString().mid(hit.value("ranges").toArray().first().toObject()
+                     .value("start").toInt(), 4), "plan");
+    }
+
+    void resolvesLinksLikeObsidian() {
+        QTemporaryDir dir;
+        for (const auto &folder : {"a", "b/deep", "c"})
+            QVERIFY(QDir(dir.path()).mkpath(folder));
+        writeFile(dir.filePath("a/Same.md"), "# A\n");
+        writeFile(dir.filePath("b/deep/Same.md"), "# Deep\n");
+        writeFile(dir.filePath("c/From.md"), "# From\n");
+        writeFile(dir.filePath("b/Here.md"), "# Here\n");
+        writeFile(dir.filePath("b/deep/Inside.md"), "---\naliases:\n  - Shelter\n---\n# Inside\n");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        // Shortest path when the source's folder holds none, the source's folder first otherwise.
+        QCOMPARE(index.resolve("same", dir.filePath("c/From.md")), dir.filePath("a/Same.md"));
+        QCOMPARE(index.resolve("Same", dir.filePath("b/deep/Inside.md")), dir.filePath("b/deep/Same.md"));
+        QCOMPARE(index.resolve("DEEP/same"), dir.filePath("b/deep/Same.md"));
+        QCOMPARE(index.resolve("[[shelter|x]]"), dir.filePath("b/deep/Inside.md"));
+        QCOMPARE(index.resolve("Here.md", dir.filePath("b/deep/Inside.md")), dir.filePath("b/Here.md"));
+        QCOMPARE(index.resolve("../Here.md", dir.filePath("b/deep/Inside.md"), false), dir.filePath("b/Here.md"));
+        QCOMPARE(index.resolve("Missing"), QString());
+        QCOMPARE(index.linkTextFor(dir.filePath("b/deep/Same.md")), "deep/Same");
+        QCOMPARE(index.linkTextFor(dir.filePath("b/Here.md")), "Here");
+
+        // Front matter properties keep their types; the registry is Obsidian's types.json.
+        writeFile(dir.filePath("c/Props.md"), "---\ncount: 3\ndone: false\nwhen: 2026-12-17T09:30\n"
+                  "list:\n  - one\n  - \"two, three\"\nnote: 'it''s' # comment\nempty:\n---\nBody\n");
+        index.update({dir.filePath("c/Props.md")});
+        const auto rows = index.properties(dir.filePath("c/Props.md"));
+        QCOMPARE(rows.size(), 6);
+        QCOMPARE(rows.at(0).value("value").toDouble(), 3.0);
+        QCOMPARE(rows.at(1).value("type").toString(), "checkbox");
+        QCOMPARE(rows.at(2).value("type").toString(), "datetime");
+        QCOMPARE(rows.at(3).value("value").toStringList(), QStringList({"one", "two, three"}));
+        QCOMPARE(rows.at(4).value("text").toString(), "it's");
+        QVERIFY(!rows.at(5).value("value").isValid());
+        QVERIFY(index.setPropertyType("Count", "text"));
+        const auto types = QJsonDocument::fromJson(readFile(dir.filePath(".omawrite/types.json"))).object();
+        QCOMPARE(types.value("types").toObject().value("count").toString(), "text");
+        QVERIFY(!index.setPropertyType("count", "bogus"));
+        NoteIndex reread;
+        reread.root = dir.path();
+        reread.update();
+        QCOMPARE(reread.propertyType("COUNT"), "text");
+        QVERIFY(!reread.propertyKeys().isEmpty());
     }
 
     void followsBacklinksAndRenamesOnlyWikiTargets() {
@@ -4927,7 +5212,9 @@ private:
     void exposeContext(QQmlEngine &engine, Backend &backend) {
         engine.rootContext()->setContextProperty("backend", &backend);
         auto *workspace = qobject_cast<Workspace *>(backend.workspace());
-        engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
+        auto *library = new NotesLibrary(workspace);
+        engine.rootContext()->setContextProperty("notes", library);
+        engine.rootContext()->setContextProperty("vault", new VaultIndex(library));
         engine.rootContext()->setContextProperty("translator",
             new Translator(m_settingsDirectory.filePath("language"), ":/i18n", &engine));
     }
@@ -4941,6 +5228,7 @@ private:
             auto *workspace = qobject_cast<Workspace *>(backend.workspace());
             library = new NotesLibrary(workspace);
             engine.rootContext()->setContextProperty("notes", library);
+            engine.rootContext()->setContextProperty("vault", new VaultIndex(library));
             engine.rootContext()->setContextProperty("translator",
                 new Translator(languageFile.filePath("language"), ":/i18n", &engine));
             QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
