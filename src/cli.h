@@ -6,7 +6,11 @@
 
 // Command line handling that runs before the GUI starts, so `omawrite --help`
 // and `omawrite --version` answer in the terminal instead of opening a window.
+class QTextStream;
+
 namespace Cli {
+
+int runNotes(QStringList arguments, QTextStream &out, QTextStream &err);
 
 QString usage();
 
