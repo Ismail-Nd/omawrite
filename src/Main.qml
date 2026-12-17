@@ -214,6 +214,20 @@ ApplicationWindow {
         case "focus": focusMode = !focusMode; break;
         case "typewriter": typewriterMode = !typewriterMode; break;
         case "fullscreen": toggleFullScreen(); break;
+        case "bookmarks": showSidebar(); sidebar.activate("bookmarks"); break;
+        case "bookmark-heading": {
+            const pos = activePane.textEdit.cursorPosition;
+            const heading = current.outline.filter(h => h.position <= pos).pop();
+            if (heading) workspace.addBookmark("file", library.currentPath, heading.title);
+            else showToast(qsTr("Move the cursor under a heading first."));
+            break;
+        }
+        case "bookmark-search":
+            if (typeof vault !== "undefined" && vault.searchQuery)
+                workspace.addBookmark("search", vault.searchQuery, "", vault.searchCaseSensitive, vault.searchRegex);
+            else if (library.searchQuery) workspace.addBookmark("search", library.searchQuery);
+            else { showSidebar(); sidebar.focusSearch(); }
+            break;
         case "pin": if (library && library.currentPath !== "") library.setPinned(library.currentPath, !library.currentPinned); break;
         case "rename": if (sidebar.visible && sidebar.beginRename()) break;
             if (library && library.currentPath !== "") renameDialog.ask(library.currentPath, current.fileName.replace(/\.(md|markdown)$/i, "")); break;

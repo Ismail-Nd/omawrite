@@ -8,6 +8,7 @@
         <file alias="icons/star.svg">icons/star.svg</file>
         <file alias="icons/settings.svg">icons/settings.svg</file>
         <file alias="icons/sort.svg">icons/sort.svg</file>
+        <file>BookmarksView.qml</file>
         <file>CalendarPopover.qml</file>
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>

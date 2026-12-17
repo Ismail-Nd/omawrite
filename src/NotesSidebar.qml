@@ -27,7 +27,7 @@ Rectangle {
     // dismissed) when it declares them. Empty keeps the simple views below:
     // full-text search and the bookmarked (pinned) notes.
     property url searchViewSource: ""
-    property url bookmarksViewSource: ""
+    property url bookmarksViewSource: "BookmarksView.qml"
     readonly property url mountedViewSource: view === "search" ? searchViewSource
                                            : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
@@ -116,7 +116,14 @@ Rectangle {
     function activate(id) {
         view = id;
         if (id === "search") focusSearch();
+        else if (id === "bookmarks" && viewMount.item) viewMount.item.focusList();
         else scroller.forceActiveFocus();
+    }
+    function restoreSearch(mark) {
+        activate("search");
+        if (viewMount.item && viewMount.item.restoreSearch)
+            viewMount.item.restoreSearch(mark.query, !!mark.matchCase, !!mark.regex);
+        else searchField.text = mark.query;
     }
     function revealFolder(relativePath) {
         if (library) library.currentTag = "";
@@ -152,6 +159,7 @@ Rectangle {
             scroller.contentY = row.y + row.height - scroller.height;
     }
     function beginRename() {
+        if (view === "bookmarks" && viewMount.item) return viewMount.item.beginRename();
         if (editingPath !== "") return true;
         if (!library || !files || !foldersOpen) return false;
         for (let i = 0; i < tree.count; ++i) {
@@ -894,7 +902,8 @@ Rectangle {
         property var entry: ({ path: "", name: "" })
         readonly property bool folder: entry.directory === true
         readonly property bool note: !folder && /\.md$/i.test(entry.path)
-        readonly property bool marked: sidebar.bookmarked[entry.path] === true
+        readonly property bool marked: folder ? sidebar.workspace.bookmarks.some(
+            item => item.type === "folder" && item.absolutePath === entry.path) : sidebar.bookmarked[entry.path] === true
         width: ui.s(224)
         function ask(mode) {
             actionDialog.mode = mode;
@@ -932,10 +941,15 @@ Rectangle {
             }
         }
         MenuItem {
-            visible: fileMenu.note
+            visible: fileMenu.note || fileMenu.folder
             height: visible ? implicitHeight : 0
             text: fileMenu.marked ? qsTr("Remove bookmark") : qsTr("Bookmark")
-            onTriggered: sidebar.library.setPinned(fileMenu.entry.path, !fileMenu.marked)
+            onTriggered: {
+                if (fileMenu.note) sidebar.library.setPinned(fileMenu.entry.path, !fileMenu.marked);
+                else if (!fileMenu.marked) sidebar.workspace.addBookmark("folder", fileMenu.entry.path);
+                else sidebar.workspace.removeBookmark(sidebar.workspace.bookmarks.findIndex(
+                    item => item.type === "folder" && item.absolutePath === fileMenu.entry.path));
+            }
         }
         MenuItem {
             visible: fileMenu.note
