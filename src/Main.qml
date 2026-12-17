@@ -51,6 +51,10 @@ ApplicationWindow {
         textScale: backend.desktopTextScale !== undefined ? backend.desktopTextScale
                                                          : Math.max(0.9, window.current.textScale)
         windowRadius: backend.themeRadius !== undefined ? backend.themeRadius : 0
+        selectionColor: window.current.themeSelection
+        blue: backend.themeColors && (backend.themeColors.color4 || backend.themeColors.blue)
+              ? (backend.themeColors.color4 || backend.themeColors.blue) : window.accentColor
+        systemFont: typeof systemFontFamily !== "undefined" ? systemFontFamily : ""
     }
 
     function toggleFullScreen() {

@@ -1,6 +1,7 @@
 #include <QCursor>
 #include <QFont>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QApplication>
 #include <QIcon>
 #include <QKeyEvent>
@@ -124,6 +125,8 @@ int main(int argc, char *argv[]) {
             qWarning().noquote() << warning.toString();
     });
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    // The chrome speaks in the desktop's monospace font, as fontconfig names it.
+    engine.rootContext()->setContextProperty(QStringLiteral("systemFontFamily"), QFontInfo(QFont(QStringLiteral("monospace"))).family());
     auto *workspace = qobject_cast<Workspace *>(backend.workspace());
     engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
 
