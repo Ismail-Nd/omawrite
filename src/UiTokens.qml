@@ -1,18 +1,20 @@
 import QtQuick
 
-// The one place the interface's look is decided, after Monodrive's design
-// language: ink is the theme's foreground at a fixed alpha (nothing else makes
-// a grey), the accent marks focus and the selection only, and every size is
-// written at text scale 1 and scaled here, so the chrome grows with the
-// desktop's text size along with the writing.
-//
-// Wave 1 of the redesign (docs/research/redesign-spec.md §3, §4, §6.1, §7):
-// one surface (no tinted panels), 40 px top bar and 28 px status bar, fills
-// gentler in light themes through fill(), and the Omarchy selection rule
-// (selection colour + 1 px foreground outline, foreground ink). Older names
-// stay as aliases so nothing that reads them breaks.
+// All chrome dimensions use the interface scale. Document text and zoom
+// use the backend's independent text scale.
 QtObject {
     id: tokens
+
+    readonly property var appearance: typeof backend !== "undefined" && backend.appearance
+                                      ? backend.appearance : null
+    readonly property real windowAlpha: appearance ? 1 - appearance.transparency / 100 : 1
+    readonly property bool grain: appearance ? appearance.grain : false
+    readonly property string sidebarStyle: appearance ? appearance.sidebarStyle : "classic"
+    // A shaded desk separates the islands even on a completely opaque window.
+    readonly property color deskColor: withAlpha(Qt.tint(background,
+        Qt.rgba(0, 0, 0, dark ? 0.26 : 0.055)), windowAlpha)
+    readonly property color islandFillTranslucent: withAlpha(islandFill, 0.68 + windowAlpha * 0.32)
+    readonly property color sidebarFill: islandFillTranslucent
 
     property color background: "#101010"
     property color foreground: "#eeeeee"
@@ -78,9 +80,7 @@ QtObject {
     readonly property color selectionText: foreground
     readonly property color sectionLabel: withAlpha(blue, 0.8)
 
-    // Surfaces: one surface. The sidebar and right panel are the page, split
-    // by hairlines; floating surfaces are opaque and lift by their outline
-    // and shadow. `panel` stays as an alias of the page for older readers.
+    // Popovers and dialogs stay opaque, including over a glass sidebar.
     readonly property color page: background
     readonly property color panel: background
     readonly property color floating: Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, dark ? 0.06 : 0.0))
@@ -97,7 +97,7 @@ QtObject {
 
     // Type, at 11 / 12 / 13 / 14 like Monodrive's caption, small, body, title,
     // in the desktop's font.
-    readonly property string uiFont: systemFont !== "" ? systemFont : "monospace"
+    readonly property string uiFont: typeof sansFamily === "string" ? sansFamily : "sans-serif"
     readonly property int caption: s(11)
     readonly property int small: s(12)
     readonly property int body: s(13)
