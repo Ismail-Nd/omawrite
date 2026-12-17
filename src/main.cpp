@@ -23,6 +23,7 @@
 #include "blockdecorations.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
+#include "coverrenderer.h"
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
@@ -75,6 +76,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
     qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
     qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
+    CoverRenderer::registerTypes();
     if (!shot.isEmpty() && app.platformName() == "offscreen")
         QCursor::setPos(-100, -100);
     app.setApplicationName(QStringLiteral("omawrite"));
