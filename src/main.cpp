@@ -21,6 +21,7 @@
 
 #include "backend.h"
 #include "blockdecorations.h"
+#include "frontmatterwriter.h"
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
@@ -71,6 +72,7 @@ int main(int argc, char *argv[]) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
+    qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
     if (!shot.isEmpty() && app.platformName() == "offscreen")
         QCursor::setPos(-100, -100);
     app.setApplicationName(QStringLiteral("omawrite"));

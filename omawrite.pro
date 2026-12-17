@@ -39,3 +39,5 @@ SOURCES += src/vaultindex.cpp
 
 HEADERS += src/blockdecorations.h
 SOURCES += src/blockdecorations.cpp
+HEADERS += src/frontmatterwriter.h
+SOURCES += src/frontmatterwriter.cpp
