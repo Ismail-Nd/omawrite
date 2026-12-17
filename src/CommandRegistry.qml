@@ -7,11 +7,13 @@ import QtQuick
 // `keyOverrides`. A command runs through `run(id)`, which calls its own handler
 // or, for the window's existing actions, `host.runCommand(id)`.
 //
-// Keys: a command whose `bind` is true gets its Shortcut from here. The others
-// are still bound where they always were (Main.qml or DocumentPane.qml) and
-// are listed here so the palette and the sheet show them; they move here one
-// by one as those files hand them over (docs/WAVE1.md, Requests), since two
-// Shortcuts on one key cancel each other out.
+// Keys: `owner` says who binds a command's keys today. "registry" commands
+// get their Shortcut here. "main" ones are still bound by Main.qml until it
+// sets `bindMainKeys: true` in the same change that deletes its own Shortcut
+// lines, and "pane" ones by DocumentPane.qml until `bindPaneKeys` is set: two
+// Shortcuts on one key cancel each other out, so a key is bound in exactly
+// one place. "editor" keys belong to the text field (formatting, undo) and
+// are only listed here.
 Item {
     id: registry
     visible: false
@@ -21,6 +23,9 @@ Item {
     // The window: its state (library, workspace, panes, toggles) and its
     // runCommand(id). Null in a registry used only for reading the list.
     property var host: null
+    // The hand-over switches described at the top.
+    property bool bindMainKeys: false
+    property bool bindPaneKeys: false
     // id → [sequences] that replace a command's default keys.
     property var keyOverrides: ({})
     // Command ids, most recently run first, remembered between sessions.
@@ -52,86 +57,86 @@ Item {
     // shortcuts sheet still lists it.
     readonly property var definitions: [
         // NAVIGATION
-        { id: "switch", group: "navigation", icon: "search", title: qsTr("Go to note"), keys: ["Ctrl+O"], bind: false,
+        { id: "switch", group: "navigation", icon: "search", title: qsTr("Go to note"), keys: ["Ctrl+O"], owner: "pane",
           run: function() { registry.openPalette("notes"); } },
-        { id: "palette", group: "navigation", icon: "command", title: qsTr("Command palette"), keys: ["Ctrl+P", "Ctrl+Shift+P"], bind: false,
+        { id: "palette", group: "navigation", icon: "command", title: qsTr("Command palette"), keys: ["Ctrl+P", "Ctrl+Shift+P"], owner: "main",
           run: function() { registry.openPalette("commands"); } },
-        { id: "heading", group: "navigation", icon: "outline", title: qsTr("Go to heading"), keys: [], bind: true,
+        { id: "heading", group: "navigation", icon: "outline", title: qsTr("Go to heading"), keys: [], owner: "registry",
           enabled: hasPane, run: function() { registry.openPalette("headings"); } },
-        { id: "tag", group: "navigation", icon: "tag", title: qsTr("Go to tag"), keys: [], bind: true,
+        { id: "tag", group: "navigation", icon: "tag", title: qsTr("Go to tag"), keys: [], owner: "registry",
           enabled: library !== null, run: function() { registry.openPalette("tags"); } },
-        { id: "search-notes", group: "navigation", icon: "search", title: qsTr("Search all notes"), keys: ["Ctrl+Shift+E"], bind: false },
-        { id: "daily", group: "navigation", icon: "calendar", title: qsTr("Open today's note"), keys: ["Ctrl+Shift+D"], bind: false,
+        { id: "search-notes", group: "navigation", icon: "search", title: qsTr("Search all notes"), keys: ["Ctrl+Shift+E"], owner: "main" },
+        { id: "daily", group: "navigation", icon: "calendar", title: qsTr("Open today's note"), keys: ["Ctrl+Shift+D"], owner: "main",
           enabled: library !== null && hasFolder },
-        { id: "back", group: "navigation", icon: "tab-previous", title: qsTr("Go back"), keys: ["Alt+Left"], bind: false },
-        { id: "forward", group: "navigation", icon: "tab-next", title: qsTr("Go forward"), keys: ["Alt+Right"], bind: false },
-        { id: "new-tab", group: "navigation", icon: "plus", title: qsTr("New tab"), keys: ["Ctrl+N"], bind: false },
-        { id: "next-tab", group: "navigation", icon: "tab-next", title: qsTr("Next tab"), keys: ["Ctrl+Tab"], bind: false,
+        { id: "back", group: "navigation", icon: "tab-previous", title: qsTr("Go back"), keys: ["Alt+Left"], owner: "main" },
+        { id: "forward", group: "navigation", icon: "tab-next", title: qsTr("Go forward"), keys: ["Alt+Right"], owner: "main" },
+        { id: "new-tab", group: "navigation", icon: "plus", title: qsTr("New tab"), keys: ["Ctrl+N"], owner: "pane" },
+        { id: "next-tab", group: "navigation", icon: "tab-next", title: qsTr("Next tab"), keys: ["Ctrl+Tab"], owner: "main",
           run: function() { registry.cycleTab(1); } },
-        { id: "previous-tab", group: "navigation", icon: "tab-previous", title: qsTr("Previous tab"), keys: ["Ctrl+Shift+Tab"], bind: false,
+        { id: "previous-tab", group: "navigation", icon: "tab-previous", title: qsTr("Previous tab"), keys: ["Ctrl+Shift+Tab"], owner: "main",
           run: function() { registry.cycleTab(-1); } },
-        { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], bind: false },
-        { id: "find", group: "navigation", icon: "search", title: qsTr("Find in note"), keys: ["Ctrl+F"], bind: false },
-        { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], bind: false },
+        { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], owner: "main" },
+        { id: "find", group: "navigation", icon: "search", title: qsTr("Find in note"), keys: ["Ctrl+F"], owner: "pane" },
+        { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], owner: "pane" },
 
         // NOTE
-        { id: "save", group: "note", icon: "save", title: qsTr("Save"), keys: ["Ctrl+S"], bind: false },
-        { id: "save-as", group: "note", icon: "save", title: qsTr("Save as…"), keys: ["Ctrl+Shift+S"], bind: false },
-        { id: "open", group: "note", icon: "folder-open", title: qsTr("Open file…"), keys: ["Ctrl+Alt+O"], bind: true },
-        { id: "rename", group: "note", icon: "edit", title: qsTr("Rename note…"), keys: ["F2"], bind: false, enabled: hasNote },
+        { id: "save", group: "note", icon: "save", title: qsTr("Save"), keys: ["Ctrl+S"], owner: "pane" },
+        { id: "save-as", group: "note", icon: "save", title: qsTr("Save as…"), keys: ["Ctrl+Shift+S"], owner: "pane" },
+        { id: "open", group: "note", icon: "folder-open", title: qsTr("Open file…"), keys: ["Ctrl+Alt+O"], owner: "registry" },
+        { id: "rename", group: "note", icon: "edit", title: qsTr("Rename note…"), keys: ["F2"], owner: "main", enabled: hasNote },
         { id: "pin", group: "note", icon: "pin", title: hasNote && library.currentPinned ? qsTr("Unpin note") : qsTr("Pin note"),
-          keys: [], bind: true, enabled: hasNote },
-        { id: "trash", group: "note", icon: "trash", title: qsTr("Move note to trash…"), keys: [], bind: true, enabled: hasNote },
-        { id: "export-html", group: "note", icon: "export", title: qsTr("Export as HTML…"), keys: [], bind: true, enabled: library !== null },
-        { id: "export-pdf", group: "note", icon: "export", title: qsTr("Export as PDF…"), keys: [], bind: true, enabled: library !== null },
-        { id: "print", group: "note", icon: "print", title: qsTr("Print…"), keys: ["Ctrl+Alt+P"], bind: false },
-        { id: "copy-html", group: "note", icon: "copy", title: qsTr("Copy as HTML"), keys: ["Ctrl+Shift+C"], bind: false },
-        { id: "undo", group: "note", icon: "undo", title: qsTr("Undo"), keys: ["Ctrl+Z"], bind: false, palette: false },
-        { id: "redo", group: "note", icon: "redo", title: qsTr("Redo"), keys: ["Ctrl+Shift+Z", "Ctrl+Y"], bind: false, palette: false },
+          keys: [], owner: "registry", enabled: hasNote },
+        { id: "trash", group: "note", icon: "trash", title: qsTr("Move note to trash…"), keys: [], owner: "registry", enabled: hasNote },
+        { id: "export-html", group: "note", icon: "export", title: qsTr("Export as HTML…"), keys: [], owner: "registry", enabled: library !== null },
+        { id: "export-pdf", group: "note", icon: "export", title: qsTr("Export as PDF…"), keys: [], owner: "registry", enabled: library !== null },
+        { id: "print", group: "note", icon: "print", title: qsTr("Print…"), keys: ["Ctrl+Alt+P"], owner: "pane" },
+        { id: "copy-html", group: "note", icon: "copy", title: qsTr("Copy as HTML"), keys: ["Ctrl+Shift+C"], owner: "pane" },
+        { id: "undo", group: "note", icon: "undo", title: qsTr("Undo"), keys: ["Ctrl+Z"], owner: "editor", palette: false },
+        { id: "redo", group: "note", icon: "redo", title: qsTr("Redo"), keys: ["Ctrl+Shift+Z", "Ctrl+Y"], owner: "editor", palette: false },
 
         // VIEW
-        { id: "toggle-source", group: "view", icon: "code", title: qsTr("Toggle Markdown source"), keys: ["Ctrl+E"], bind: false },
+        { id: "toggle-source", group: "view", icon: "code", title: qsTr("Toggle Markdown source"), keys: ["Ctrl+E"], owner: "main" },
         { id: "read", group: "view", icon: "file", title: hasHost && host.viewMode === "read" ? qsTr("Leave reading view") : qsTr("Reading view"),
-          keys: ["Ctrl+Shift+R"], bind: false },
+          keys: ["Ctrl+Shift+R"], owner: "main" },
         { id: "sidebar", group: "view", icon: "sidebar", title: hasHost && host.sidebarVisible ? qsTr("Hide sidebar") : qsTr("Show sidebar"),
-          keys: ["Ctrl+\\"], bind: false },
+          keys: ["Ctrl+\\"], owner: "main" },
         { id: "inspector", group: "view", icon: "panel-right", title: hasHost && host.inspectorVisible ? qsTr("Hide inspector") : qsTr("Show inspector"),
-          keys: ["Ctrl+Shift+I"], bind: false },
+          keys: ["Ctrl+Shift+B", "Ctrl+Shift+I"], owner: "main" },
         { id: "focus", group: "view", icon: "focus", title: hasHost && host.focusMode ? qsTr("Leave focus mode") : qsTr("Focus mode"),
-          keys: ["Ctrl+Shift+F"], bind: false },
+          keys: ["Ctrl+Shift+F"], owner: "main" },
         { id: "typewriter", group: "view", icon: "typewriter",
-          title: hasHost && host.typewriterMode ? qsTr("Turn off typewriter scrolling") : qsTr("Turn on typewriter scrolling"), keys: [], bind: true },
-        { id: "fullscreen", group: "view", icon: "fullscreen", title: qsTr("Full screen"), keys: ["F11", "Meta+F"], bind: false },
-        { id: "font", group: "view", icon: "font", title: qsTr("Choose font…"), keys: [], bind: true, enabled: !hasHost || hasPane },
-        { id: "bigger", group: "view", icon: "zoom-in", title: qsTr("Increase text size"), keys: ["Ctrl+=", "Ctrl++"], bind: false },
-        { id: "smaller", group: "view", icon: "zoom-out", title: qsTr("Decrease text size"), keys: ["Ctrl+-"], bind: false },
-        { id: "reset-size", group: "view", icon: "text-size", title: qsTr("Reset text size"), keys: ["Ctrl+0"], bind: false },
-        { id: "shortcuts", group: "view", icon: "keyboard", title: qsTr("Keyboard shortcuts"), keys: ["F1", "Ctrl+?", "Ctrl+/"], bind: false },
+          title: hasHost && host.typewriterMode ? qsTr("Turn off typewriter scrolling") : qsTr("Turn on typewriter scrolling"), keys: [], owner: "registry" },
+        { id: "fullscreen", group: "view", icon: "fullscreen", title: qsTr("Full screen"), keys: ["F11", "Meta+F"], owner: "pane" },
+        { id: "font", group: "view", icon: "font", title: qsTr("Choose font…"), keys: [], owner: "registry", enabled: !hasHost || hasPane },
+        { id: "bigger", group: "view", icon: "zoom-in", title: qsTr("Increase text size"), keys: ["Ctrl+=", "Ctrl++"], owner: "pane" },
+        { id: "smaller", group: "view", icon: "zoom-out", title: qsTr("Decrease text size"), keys: ["Ctrl+-"], owner: "pane" },
+        { id: "reset-size", group: "view", icon: "text-size", title: qsTr("Reset text size"), keys: ["Ctrl+0"], owner: "pane" },
+        { id: "shortcuts", group: "view", icon: "keyboard", title: qsTr("Keyboard shortcuts"), keys: ["F1", "Ctrl+?", "Ctrl+/"], owner: "pane" },
 
         // INSERT (the / menu's blocks, and the editor's formatting keys)
-        { id: "bold", group: "insert", icon: "bold", title: qsTr("Bold"), keys: ["Ctrl+B"], bind: false, palette: false },
-        { id: "italic", group: "insert", icon: "italic", title: qsTr("Italic"), keys: ["Ctrl+I"], bind: false, palette: false },
-        { id: "strikethrough", group: "insert", icon: "strikethrough", title: qsTr("Strikethrough"), keys: ["Ctrl+Shift+X"], bind: false, palette: false },
-        { id: "insert-link", group: "insert", icon: "link", title: qsTr("Link"), keys: ["Ctrl+K"], bind: false, insert: true },
-        { id: "insert-h1", group: "insert", icon: "heading1", title: qsTr("Heading 1"), keys: [], bind: true, insert: true },
-        { id: "insert-h2", group: "insert", icon: "heading2", title: qsTr("Heading 2"), keys: [], bind: true, insert: true },
-        { id: "insert-h3", group: "insert", icon: "heading3", title: qsTr("Heading 3"), keys: [], bind: true, insert: true },
-        { id: "insert-task", group: "insert", icon: "task", title: qsTr("Task list"), keys: [], bind: true, insert: true },
-        { id: "insert-bullet", group: "insert", icon: "list", title: qsTr("Bullet list"), keys: [], bind: true, insert: true },
-        { id: "insert-numbered", group: "insert", icon: "list-numbered", title: qsTr("Numbered list"), keys: [], bind: true, insert: true },
-        { id: "insert-quote", group: "insert", icon: "quote", title: qsTr("Quote"), keys: [], bind: true, insert: true },
-        { id: "insert-code", group: "insert", icon: "code", title: qsTr("Code block"), keys: [], bind: true, insert: true },
-        { id: "insert-table", group: "insert", icon: "table", title: qsTr("Table"), keys: [], bind: true, insert: true },
-        { id: "insert-divider", group: "insert", icon: "divider", title: qsTr("Divider"), keys: [], bind: true, insert: true },
-        { id: "insert-image", group: "insert", icon: "image", title: qsTr("Image"), keys: [], bind: true, insert: true },
-        { id: "insert-date", group: "insert", icon: "calendar", title: qsTr("Date and time"), keys: [], bind: true, insert: true },
+        { id: "bold", group: "insert", icon: "bold", title: qsTr("Bold"), keys: ["Ctrl+B"], owner: "editor", palette: false },
+        { id: "italic", group: "insert", icon: "italic", title: qsTr("Italic"), keys: ["Ctrl+I"], owner: "editor", palette: false },
+        { id: "strikethrough", group: "insert", icon: "strikethrough", title: qsTr("Strikethrough"), keys: ["Ctrl+Shift+X"], owner: "editor", palette: false },
+        { id: "insert-link", group: "insert", icon: "link", title: qsTr("Link"), keys: ["Ctrl+K"], owner: "editor", insert: true },
+        { id: "insert-h1", group: "insert", icon: "heading1", title: qsTr("Heading 1"), keys: [], owner: "registry", insert: true },
+        { id: "insert-h2", group: "insert", icon: "heading2", title: qsTr("Heading 2"), keys: [], owner: "registry", insert: true },
+        { id: "insert-h3", group: "insert", icon: "heading3", title: qsTr("Heading 3"), keys: [], owner: "registry", insert: true },
+        { id: "insert-task", group: "insert", icon: "task", title: qsTr("Task list"), keys: [], owner: "registry", insert: true },
+        { id: "insert-bullet", group: "insert", icon: "list", title: qsTr("Bullet list"), keys: [], owner: "registry", insert: true },
+        { id: "insert-numbered", group: "insert", icon: "list-numbered", title: qsTr("Numbered list"), keys: [], owner: "registry", insert: true },
+        { id: "insert-quote", group: "insert", icon: "quote", title: qsTr("Quote"), keys: [], owner: "registry", insert: true },
+        { id: "insert-code", group: "insert", icon: "code", title: qsTr("Code block"), keys: [], owner: "registry", insert: true },
+        { id: "insert-table", group: "insert", icon: "table", title: qsTr("Table"), keys: [], owner: "registry", insert: true },
+        { id: "insert-divider", group: "insert", icon: "divider", title: qsTr("Divider"), keys: [], owner: "registry", insert: true },
+        { id: "insert-image", group: "insert", icon: "image", title: qsTr("Image"), keys: [], owner: "registry", insert: true },
+        { id: "insert-date", group: "insert", icon: "calendar", title: qsTr("Date and time"), keys: [], owner: "registry", insert: true },
 
         // VAULT
-        { id: "new-note", group: "vault", icon: "file-plus", title: qsTr("New note"), keys: [], bind: true, enabled: !hasHost || hasFolder },
-        { id: "new-folder", group: "vault", icon: "folder-plus", title: qsTr("New folder"), keys: [], bind: true, enabled: !hasHost || hasFolder },
-        { id: "choose-folder", group: "vault", icon: "folder", title: qsTr("Choose notes folder…"), keys: ["Ctrl+Shift+O"], bind: false },
-        { id: "new-window", group: "vault", icon: "window", title: qsTr("New window"), keys: ["Ctrl+Shift+N"], bind: false },
-        { id: "quit", group: "vault", icon: "quit", title: qsTr("Quit"), keys: ["Ctrl+Q"], bind: false }
+        { id: "new-note", group: "vault", icon: "file-plus", title: qsTr("New note"), keys: [], owner: "registry", enabled: !hasHost || hasFolder },
+        { id: "new-folder", group: "vault", icon: "folder-plus", title: qsTr("New folder"), keys: [], owner: "registry", enabled: !hasHost || hasFolder },
+        { id: "choose-folder", group: "vault", icon: "folder", title: qsTr("Choose notes folder…"), keys: ["Ctrl+Shift+O"], owner: "main" },
+        { id: "new-window", group: "vault", icon: "window", title: qsTr("New window"), keys: ["Ctrl+Shift+N"], owner: "main" },
+        { id: "quit", group: "vault", icon: "quit", title: qsTr("Quit"), keys: ["Ctrl+Q"], owner: "main" }
     ]
 
     // What everything else reads: one plain object per command, with the keys
@@ -198,7 +203,10 @@ Item {
 
     // The keys this registry binds itself.
     Repeater {
-        model: registry.hasHost ? registry.definitions.filter(function(d) { return d.bind && d.keys.length > 0; }) : []
+        model: registry.hasHost ? registry.definitions.filter(function(d) {
+            return d.keys.length > 0 && (d.owner === "registry" || (d.owner === "main" && registry.bindMainKeys)
+                                         || (d.owner === "pane" && registry.bindPaneKeys));
+        }) : []
         delegate: Item {
             id: binding
             required property var modelData
