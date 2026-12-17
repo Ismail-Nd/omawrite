@@ -35,3 +35,8 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
 ## Requests
 
 (Append here: `- [to W1-x from W1-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
+- [to W1-B from W1-D] Three lines in `src/noteslibrary.h/.cpp` so the new `vault` object (W1-D, in `noteindex.*`) reads the
+  library's index snapshot instead of indexing the folder a second time: (1) public `const NoteIndex &index() const { return m_index; }`;
+  (2) a signal `void indexChanged();` in `signals:`; (3) `emit indexChanged();` in `NotesLibrary::rebuild()`'s done-callback
+  right after `m_index = result.index;` (inside `if (scan)`), and once at the end of `switchRoot()` after `m_index.root = …`.
+  Nothing else changes; `NoteIndex` stays implicitly shared, so the copy the vault keeps is cheap.
