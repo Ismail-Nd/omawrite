@@ -32,7 +32,7 @@ Rectangle {
                                            : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
     signal settingsRequested()
-    function openCalendar() { calendar.show(dailyButton); }
+    function openCalendar(configure = false) { if (configure) calendar.configure(); else calendar.show(dailyButton); }
     CalendarPopover {
         id: calendar
         ui: sidebar.ui

@@ -199,6 +199,7 @@ ApplicationWindow {
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
         case "new-tab": workspace.newTab(); break;
+        case "daily-settings": sidebar.openCalendar(true); break;
         case "calendar": sidebar.openCalendar(); break;
         case "daily": if (library) library.openDailyNote(); break;
         case "open": current.openDialog(); break;

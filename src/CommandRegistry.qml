@@ -68,6 +68,7 @@ Item {
         { id: "search-notes", group: "navigation", icon: "search", title: qsTr("Search all notes"), keys: ["Ctrl+Shift+E"], owner: "main" },
         { id: "daily", group: "navigation", icon: "calendar", title: qsTr("Open today's note"), keys: ["Ctrl+Shift+D"], owner: "main",
           enabled: library !== null && hasFolder },
+        { id: "daily-settings", group: "vault", icon: "settings", title: qsTr("Daily note settings"), keys: [], owner: "registry", enabled: hasFolder },
         { id: "calendar", group: "navigation", icon: "calendar", title: qsTr("Open calendar"), keys: [], owner: "registry",
           enabled: hasFolder && library !== null },
         { id: "yesterday", group: "navigation", icon: "calendar", title: qsTr("Open yesterday's note"), keys: [], owner: "registry",

@@ -51,8 +51,9 @@ Popup {
         today = new Date();
         selected = today;
         if (anchor && anchor.visible) {
-            const point = anchor.mapToItem(parent, anchor.width, 0);
-            x = Math.max(ui.gap8, Math.min(parent.width - width - ui.gap8, point.x - width));
+            const rtl = Qt.application.layoutDirection === Qt.RightToLeft;
+            const point = anchor.mapToItem(parent, rtl ? 0 : anchor.width, 0);
+            x = Math.max(ui.gap8, Math.min(parent.width - width - ui.gap8, rtl ? point.x : point.x - width));
             y = Math.max(ui.gap8, point.y - height - ui.gap4);
         } else {
             x = Math.round((parent.width - width) / 2);
@@ -183,11 +184,133 @@ Popup {
             }
         }
         Rectangle { width: parent.width; height: 1; color: calendar.ui.hairline }
-        DialogButton {
+        RowLayout {
             width: parent.width
-            ui: calendar.ui
-            text: qsTr("Open today's note")
-            onClicked: calendar.choose(calendar.today)
+            spacing: calendar.ui.gap4
+            DialogButton {
+                Layout.fillWidth: true
+                ui: calendar.ui
+                text: qsTr("Open today's note")
+                onClicked: calendar.choose(calendar.today)
+            }
+            OutlineIconButton {
+                objectName: "dailySettingsButton"
+                iconName: "settings"
+                iconColor: calendar.ui.text
+                radius: calendar.ui.radiusSmall
+                tooltip: qsTr("Daily note settings")
+                onClicked: calendar.configure()
+            }
+        }
+    }
+
+    function configure() { close(); settings.open(); }
+    Popup {
+        id: settings
+        objectName: "dailySettings"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(calendar.ui.s(420), parent ? parent.width - calendar.ui.gap24 : 0)
+        modal: true
+        focus: true
+        padding: calendar.ui.gap16
+        enter: Transition {}
+        exit: Transition {}
+        Overlay.modal: Rectangle { color: calendar.ui.scrim }
+        background: Rectangle {
+            color: calendar.ui.floating
+            border.color: calendar.ui.outline
+            radius: calendar.ui.radiusCard
+        }
+        signal saveFields()
+        contentItem: ColumnLayout {
+            spacing: calendar.ui.gap12
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
+            Label {
+                text: qsTr("Daily notes & templates")
+                font.family: calendar.ui.uiFont
+                font.pixelSize: calendar.ui.title
+                font.weight: Font.DemiBold
+                color: calendar.ui.text
+            }
+            Repeater {
+                id: fields
+                model: [
+                    { key: "templateFolder", title: qsTr("Template folder") },
+                    { key: "dailyFolder", title: qsTr("Daily note folder") },
+                    { key: "dailyFormat", title: qsTr("Date format") },
+                    { key: "dailyTemplate", title: qsTr("Daily note template") }
+                ]
+                delegate: ColumnLayout {
+                    id: fieldRow
+                    required property var modelData
+                    required property int index
+                    Connections {
+                        target: settings
+                        function onOpened() {
+                            edit.text = calendar.workspace[fieldRow.modelData.key];
+                            if (fieldRow.index === 0) edit.forceActiveFocus();
+                        }
+                        function onSaveFields() { calendar.workspace[fieldRow.modelData.key] = edit.text; }
+                    }
+                    Layout.fillWidth: true
+                    spacing: calendar.ui.gap4
+                    Label {
+                        text: fieldRow.modelData.title
+                        color: calendar.ui.muted
+                        font.family: calendar.ui.uiFont
+                        font.pixelSize: calendar.ui.small
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: calendar.ui.fieldHeight
+                        radius: calendar.ui.radiusSmall
+                        border.color: edit.activeFocus ? calendar.ui.accent : calendar.ui.outline
+                        color: "transparent"
+                        TextInput {
+                            id: edit
+                            objectName: fieldRow.modelData.key
+                            anchors.fill: parent
+                            anchors.leftMargin: calendar.ui.gap8
+                            anchors.rightMargin: calendar.ui.gap8
+                            verticalAlignment: TextInput.AlignVCenter
+                            font.family: calendar.ui.uiFont
+                            font.pixelSize: calendar.ui.body
+                            color: calendar.ui.text
+                            selectionColor: calendar.ui.selection
+                            selectedTextColor: calendar.ui.selectionText
+                            clip: true
+                            selectByMouse: true
+                            Accessible.name: fieldRow.modelData.title
+                        }
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Use paths relative to this vault and a format like YYYY-MM-DD. Leave the template blank to start with just a title.")
+                font.family: calendar.ui.uiFont
+                font.pixelSize: calendar.ui.caption
+                color: calendar.ui.muted
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: calendar.ui.gap8
+                Item { Layout.fillWidth: true }
+                DialogButton { ui: calendar.ui; text: qsTr("Cancel"); onClicked: settings.close() }
+                DialogButton {
+                    objectName: "saveDailySettings"
+                    ui: calendar.ui
+                    primary: true
+                    text: qsTr("Save")
+                    onClicked: {
+                        settings.saveFields();
+                        settings.close();
+                    }
+                }
+            }
         }
     }
 }
