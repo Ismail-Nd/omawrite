@@ -13,7 +13,7 @@ Flow {
 
     function anchorFor(key) {
         const i = pane.propertyRows.findIndex(row => row.key === key);
-        return i < 0 ? add : properties.itemAt(i) || add;
+        return i < 0 ? addChip : properties.itemAt(i) || addChip;
     }
 
     function display(row) {
@@ -124,15 +124,15 @@ Flow {
     }
 
     Chip {
-        id: add
+        id: addChip
         visible: chips.editable
         objectName: "addProperty"
         ghost: true
         text: qsTr("+ Property")
-        onClicked: chips.pane.editProperty(add, "")
+        onClicked: chips.pane.editProperty(addChip, "")
         contentItem: Text {
-            text: add.text
-            color: add.hovered ? chips.ui.text : chips.ui.muted
+            text: addChip.text
+            color: addChip.hovered ? chips.ui.text : chips.ui.muted
             font.family: chips.ui.uiFont
             font.pixelSize: chips.ui.small
             verticalAlignment: Text.AlignVCenter
