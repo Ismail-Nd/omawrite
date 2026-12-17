@@ -41,6 +41,8 @@ HEADERS += src/coverrenderer.h
 SOURCES += src/coverrenderer.cpp
 HEADERS += src/blockdecorations.h
 SOURCES += src/blockdecorations.cpp
+HEADERS += src/tableeditor.h
+SOURCES += src/tableeditor.cpp
 HEADERS += src/frontmatterwriter.h
 SOURCES += src/frontmatterwriter.cpp
 

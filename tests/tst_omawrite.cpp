@@ -29,6 +29,7 @@
 
 #include "backend.h"
 #include "blockdecorations.h"
+#include "tableeditor.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
@@ -222,8 +223,29 @@ class OmawriteTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void transformsMarkdownTableCells() {
+        const QString table = "before\n| H | Count |\n|---|---:|\n| a\\|b | 2 |\nafter";
+        const int start = table.indexOf('H'), last = table.indexOf('2');
+        auto edit = [&](int pos, QString action) { return TableEditor::transform(table, pos, action); };
+        QCOMPARE(edit(start, "next")["cursor"].toInt(), table.indexOf("Count"));
+        QCOMPARE(edit(last, "previous")["cursor"].toInt(), table.indexOf("a\\|b"));
+        QCOMPARE(edit(start, "enter")["cursor"].toInt(), table.indexOf("a\\|b"));
+        QCOMPARE(edit(last, "enter")["replacement"].toString().count('\n'), 3);
+        QCOMPARE(edit(start, "above")["replacement"].toString().count('\n'), 3);
+        QCOMPARE(edit(start, "after")["replacement"].toString().section('\n', 0, 0).count('|'), 4);
+        QVERIFY(edit(last, "center")["replacement"].toString().contains(":---:"));
+        QVERIFY(!edit(last, "deleteColumn")["replacement"].toString().contains("Count"));
+        QVERIFY(!edit(last, "deleteRow")["replacement"].toString().contains("a\\|b"));
+        QVERIFY(edit(0, "next").isEmpty());
+        const QString formatted = edit(start, "format")["replacement"].toString();
+        QVERIFY(formatted.contains("a\\|b"));
+        QVERIFY(!TableEditor::transform(formatted, 0, "format").contains("replacement"));
+        QVERIFY(TableEditor::transform("not | a | table", 2, "next").isEmpty());
+    }
+
     void initTestCase() {
         qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
+        qmlRegisterType<TableEditor>("Omawrite.Editor", 1, 0, "TableEditor");
         qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();
