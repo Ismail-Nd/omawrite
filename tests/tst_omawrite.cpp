@@ -1469,6 +1469,124 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void rendersReadingMarkupAndIndexedEmbeds() {
+        QTemporaryDir dir;
+        const auto here = dir.filePath("Start.md");
+        const auto other = dir.filePath("Trail.md");
+        writeFile(other, "---\naliases: [Walk]\n---\n# Trail\n## Route\nBlue signs\n![[Start]]\n## Next\nHidden turn\n");
+        writeFile(here, "![[Trail]]\n");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        MarkdownRenderer renderer;
+        const QString text = "---\ntitle: Secret\n---\n# Start\n\n[[Walk#Route|Directions]] [[Unknown]]\n\n"
+            "==mark== #road/trip ~~gone~~ https://example.org\n\n- [x] Done\n- [ ] Next\n\n"
+            "> [!tip]+ Pack\n> Coat\n\n> [!warning]- Caution\n> Hidden detail\n\n"
+            "|A|B|\n|---|---:|\n|a|b|\n\n![[Trail#Route]]\n\n"
+            "Check[^abc]\n\n[^abc]: Extra\n\n```\n#code [[Unknown]]\n```\n";
+        const auto result = renderer.renderNote(index, here, text);
+        const auto html = result.value("html").toString();
+        QTextDocument doc;
+        doc.setHtml(html);
+        const auto plain = doc.toPlainText();
+        QVERIFY(!plain.contains("Secret"));
+        QVERIFY(html.contains("name=\"0-source-"));
+        QVERIFY(html.contains("background-color:"));
+        QVERIFY(plain.contains("mark #road/trip") || plain.contains("mark  #road/trip"));
+        QVERIFY(!plain.contains("=="));
+        QVERIFY(html.contains("<s>gone</s>"));
+        QVERIFY(html.contains("<th") && html.contains("align=\"right\""));
+        QVERIFY(html.contains("fn-1") && plain.contains("Extra"));
+        QVERIFY(plain.contains("Directions") && html.contains("<u>Unknown</u>"));
+        QVERIFY(plain.contains("#code [[Unknown]]"));
+        QVERIFY(plain.contains("Pack") && plain.contains("Coat"));
+        QVERIFY(plain.contains("Caution") && !plain.contains("Hidden detail"));
+        QVERIFY(plain.contains("Blue signs") && !plain.contains("Hidden turn"));
+        QCOMPARE(plain.count("Blue signs"), 1);
+        const auto actions = result.value("actions").toMap();
+        bool found = false, task = false, external = false;
+        for (const auto &value : actions) {
+            const auto a = value.toMap();
+            found |= a.value("path") == other && a.value("position").toInt() == index.notes[other].text.indexOf("## Route");
+            task |= a.value("task", -1).toInt() == text.indexOf("- [ ]");
+            external |= a.value("external") == "https://example.org";
+        }
+        QVERIFY(found && task && external);
+        const auto expanded = renderer.renderNote(index, here, text, {{"folds", QStringList{"0", "1"}}});
+        QVERIFY(expanded.value("html").toString().contains("Hidden detail"));
+        QVERIFY(!expanded.value("html").toString().contains("Coat"));
+        const auto cycle = renderer.renderNote(index, here, "![[Trail]]").value("html").toString();
+        QCOMPARE(cycle.count("Blue signs"), 1);
+        QVERIFY(cycle.contains("Hidden turn"));
+    }
+
+    void clicksReadTasksAndPreviewsLinks() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Page.md");
+        writeFile(path, "# Page\n\n[[Blue#Trail|Visit]]\n\n- [ ] Walk\n");
+        writeFile(dir.filePath("Blue.md"), "# Blue\n\n## Trail\n\nFirst stop\n\n## Later\nSecond stop\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        auto *window = notes.window;
+        window->setProperty("viewMode", "read");
+        auto *body = findInWindow<QQuickItem *>(notes.pane(), "readText");
+        QVERIFY(body);
+        auto *doc = body->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        const auto point = [&](const QString &text) {
+            QRectF box;
+            const int pos = doc->toPlainText().indexOf(text);
+            QMetaObject::invokeMethod(body, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, pos));
+            return body->mapToScene(box.center() + QPointF(3, 0)).toPoint();
+        };
+        QTRY_VERIFY(doc->toPlainText().contains("☐"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point("☐"));
+        QTRY_VERIFY(notes.editor()->property("text").toString().contains("[x] Walk"));
+        workspaceOf(notes)->activeBackend()->save();
+        QTRY_VERIFY(readFile(path).contains("[x] Walk"));
+        auto *preview = findInWindow<QObject *>(window, "hoverPreview");
+        QVERIFY(preview);
+        QTest::mouseMove(window, point("Visit"));
+        QTRY_VERIFY(preview->property("opened").toBool());
+        auto *text = findInWindow<QQuickItem *>(window, "previewText");
+        QVERIFY(text);
+        const auto section = text->property("textDocument").value<QQuickTextDocument *>()->textDocument()->toPlainText();
+        QVERIFY(section.contains("First stop") && !section.contains("Second stop"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!preview->property("visible").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point("Visit"));
+        QTRY_COMPARE(notes.currentPath(), dir.filePath("Blue.md"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void pastesImagesAndRendersBothImageForms() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Pictures.md");
+        writeFile(path, "Hello\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        QImage picture(80, 50, QImage::Format_ARGB32);
+        picture.fill(Qt::green);
+        QGuiApplication::clipboard()->setImage(picture);
+        QTest::keyClick(notes.window, Qt::Key_V, Qt::ControlModifier);
+        QGuiApplication::clipboard()->clear();
+        const QDir folder(dir.filePath("attachments"));
+        const auto files = folder.entryList({"*.png"}, QDir::Files);
+        QCOMPARE(files.size(), 1);
+        const auto embed = "![[" + files.first() + "]]";
+        QVERIFY(notes.editor()->property("text").toString().contains(embed));
+        QCOMPARE(QImage(folder.filePath(files.first())).size(), picture.size());
+        QVERIFY(picture.save(dir.filePath("photo.png")));
+        MarkdownRenderer renderer;
+        const auto result = renderer.renderNote(notes.library->index(), path, embed + "\n\n![Local](photo.png)");
+        QCOMPARE(result.value("images").toStringList().size(), 2);
+        QVERIFY(result.value("html").toString().contains("Local"));
+        QVERIFY(renderer.dropImage(dir.path(), "../escape", QUrl::fromLocalFile(dir.filePath("photo.png"))).isEmpty());
+        QVERIFY(!renderer.dropImage(dir.path(), "attachments", QUrl::fromLocalFile(dir.filePath("photo.png"))).isEmpty());
+        QCOMPARE(folder.entryList({"*.png"}, QDir::Files).size(), 2);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void switchesEditorModesWithoutTouchingTheSource() {
         QTemporaryDir directory;
         const auto path = directory.filePath("Modes.md");
