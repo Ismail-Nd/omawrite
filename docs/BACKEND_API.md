@@ -151,3 +151,105 @@ All five UI requests are implemented. The app and test harness both expose `note
 11. Noted; the window test relies on Ctrl+P being the switcher and Ctrl+Shift+P the palette.
 
 Translations: `scripts/i18n-extract.py` now reads `tr()` in the C++ sources as well as `qsTr()` in QML, skipping comments, so `en.json` gains the library's error messages. `englishCatalogListsEveryString` and `catalogsMatchTheEnglishOne` (from the omarchy-make-app template) keep `en.json` and every catalog in step with the sources. `src/i18n/da.json` translates every string, and `danishCatalogTranslatesEveryString` keeps it complete. Backend status messages (for example "Opened %1") and the workspace's errors go through `tr()` too and are in both catalogs. A status already shown keeps its language until the next one replaces it.
+
+## Wave 1 index (W1-D)
+
+A second global context property, `vault` (C++ `VaultIndex`, in `src/noteindex.*`), reads the same index snapshot as
+`notes` (no second scan) and adds links with anchors, unlinked mentions, nested tags, headings and block ids, typed
+properties and operator search. It follows `notes.currentPath`. Everything slow (unlinked mentions, search) runs on a
+worker thread; results arrive through the models below. Until the app registers it, guard with
+`typeof vault !== "undefined"`. All positions are zero-based UTF-16 offsets into the note's text; `line` is zero-based.
+
+### Grouped results (one shape everywhere)
+
+`backlinks`, `unlinked` and `searchResults` are list models with one row per note:
+
+| Role | Meaning |
+|---|---|
+| string `path`, url `url`, string `relativePath`, `folder`, `title` | The note holding the matches |
+| int `matchCount` | Total matches in that note (may exceed `matches.length`) |
+| list `matches` | Up to 50 of `{position, length, line, context, ranges}`, in document order |
+
+Each match: int `position`/`length` (document range of the hit: the whole `[[…]]`/`[…](…)` for a link, the word(s) for a
+mention or search hit), int `line`, string `context` (the matching line with the Markdown left in, newlines flattened,
+ellipsized around the hit to ~160 chars with a leading `…` when cut), list `ranges` of `{start, length}` relative to
+`context`. Backlink matches add string `anchor` (`Heading` or `^blockid`, empty for none), `display` (alias / link
+text, empty for none) and bool `embed` (`![[…]]`).
+
+```qml
+ListView {
+    model: vault.backlinks                      // LINKED FROM
+    delegate: Column {
+        required property var model
+        Text { text: model.title }
+        Repeater { model: parent.model.matches; Text { text: modelData.context } }
+    }
+}
+```
+
+### Current note
+
+| Property | Meaning |
+|---|---|
+| string `currentPath` (read-only) | Mirrors `notes.currentPath` |
+| `outgoing` (model) | One row per link in the current note: string `target` (as written), `anchor`, `display`, bool `embed`, bool `wiki` (false for `[…](x.md)`), bool `resolved`, string `path`/url `url`/`title`/`relativePath` of the resolved note (empty when unresolved), int `position`, `length`, `line`, int `count` (how often that target occurs; rows are unique per resolved path, or per written target when unresolved) |
+| `backlinks` (model) | Grouped results of notes linking here (anchors, aliases, embeds and Markdown links included) |
+| `unlinked` (model) | Grouped results of plain-text mentions of the current note's file name, title or `aliases:` as whole words (case-insensitive), outside links, code, URLs and front matter, not in the note itself. Computed off the GUI thread only while `unlinkedEnabled` is true |
+| bool `unlinkedEnabled` (writable, default false) | Set true while the UNLINKED MENTIONS section is visible |
+| bool `unlinkedBusy` | Mentions are being computed |
+| `headings` (model) | Current note's headings: string `title`, int `level`, `position`, `line` |
+| `blocks` (model) | Current note's block ids: string `id` (without `^`), `text` (the block's line without the id), int `position`, `line` |
+| `properties` (model) | Current note's front matter: string `key`, `type` (`text`, `number`, `checkbox`, `date`, `datetime`, `list`, `tags`, `aliases`), var `value` (string, number, bool, or string list; dates as `YYYY-MM-DD[THH:MM[:SS]]` strings), string `text` (display form, lists joined with `, `), bool `inferred` (type guessed, not in types.json) |
+
+Each changes with `<name>Changed()` (models: `countChanged`/model reset).
+
+### Vault
+
+| Property / model | Meaning |
+|---|---|
+| `tagTree` (model) | Nested tags as a pre-order flattened tree: string `tag` (full, e.g. `project/omawrite`, no `#`), `name` (last segment), `parent` (full parent tag or empty), int `depth`, `noteCount` (notes with the tag or any child tag), `ownCount` (notes with exactly this tag), bool `hasChildren`. Tags from the body (`#a/b`) and from front matter `tags:` |
+| `propertyKeys` (model) | Every front-matter key in the vault: string `key`, `type`, bool `inferred`, int `noteCount` |
+
+### Search
+
+| Property | Meaning |
+|---|---|
+| string `searchQuery` (writable) | Obsidian-style query, see below. Empty clears |
+| bool `searchCaseSensitive` (writable) | The `Aa` toggle (operators `match-case:`/`ignore-case:` override per term) |
+| bool `searchRegex` (writable) | The `.*` toggle: every bare term is a regular expression |
+| `searchResults` (model) | Grouped results, notes ordered by match count then title. File-name and path matches give a row with `matchCount` 0 and no `matches` when nothing in the text matched |
+| bool `searching` | A search is running |
+| string `searchError` | Parse error (unbalanced parenthesis, bad regex), empty when fine |
+| int `searchMatchCount`, `searchNoteCount` | Totals for the header |
+
+Query syntax: terms separated by spaces must all match (AND), anywhere in the note or its file name; `OR` (upper case)
+between terms; `( … )` groups; `-term` / `-(…)` excludes; `"exact phrase"`; `/regex/`. Operators take a term or a
+group: `file:` (file name), `path:` (relative path), `content:` (text only), `tag:` (`tag:#a` matches `a` and `a/…`),
+`line:(a b)` (on one line), `block:(a b)` (in one paragraph), `section:(a b)` (under one heading), `task:` (in any
+task line), `task-todo:` (open tasks), `task-done:` (done tasks), `match-case:`, `ignore-case:`, `[prop]` (has property),
+`[prop:value]` (value contains term; `[prop:"a b"]`, `[prop:/re/]`, `[prop:null]` for empty, `[prop:(a OR b)]`).
+Matching ignores case and diacritics unless case sensitive.
+
+### Invokables
+
+| QML example | Returns |
+|---|---|
+| `vault.resolve("Plan#Goals", fromPath)` | Absolute path or `""`. Obsidian rules: path relative to `fromPath` or the root, then shortest-path match by file name (`a/Plan` matches `…/a/Plan.md`), case-insensitive; ties prefer the source's folder, then the shortest path; then `aliases:`; then a note's first heading. `fromPath` may be `""` |
+| `vault.resolveAnchor("Plan#Goals", fromPath)` | `{path, position, line}` where position is the heading's (or `^block`'s) start, 0 without an anchor or when it isn't found; `{}` when the note doesn't resolve. `[[#Heading]]` resolves in `fromPath` |
+| `vault.headingsOf("Plan", fromPath)` | `[{title, level, position, line}]` for `[[Plan#` completion |
+| `vault.blocksOf("Plan", fromPath)` | `[{id, text, position, line}]` for `[[Plan#^`/`[[Plan^` completion |
+| `vault.linkTextFor(path, fromPath)` | The shortest unique link text for `path`: the file stem if unique, else the shortest path suffix that is (`b/Plan`); what to write inside `[[…]]` |
+| `vault.propertiesOf(path)` | Same rows as `properties` for any note |
+| `vault.propertyType(key)` | The registered or inferred type |
+| `vault.setPropertyType(key, type)` | Records the type in `<vault>/.omawrite/types.json` (atomic write); returns false on failure |
+| `vault.notesWithTag("project")` | Absolute paths of notes tagged `project` or `project/…` |
+| `vault.graph()` | `{nodes: [{path, title, tags, links}], edges: [{source, target}]}` (paths; `links` = degree) for the graph |
+
+C++ consumers (graph, renderer) use `NoteIndex` directly: `outgoing(path)`, `inbound(path)`, `resolveLink()`,
+`tagTree()`, `properties(path)`.
+
+### CLI
+
+`omawrite notes search '<query>' [--case] [--json]` takes the same operators and prints `relativePath<TAB>title<TAB>matchCount`
+then one indented `line:context` row per match. `omawrite notes backlinks <file> [--unlinked] [--json]` lists the
+notes that link to (or, with `--unlinked`, mention without linking) the note, with their context lines.
