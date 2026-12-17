@@ -67,6 +67,31 @@ private:
     QtMessageHandler m_previous = nullptr;
 };
 
+// Collects every warning printed while it is alive, apart from the offscreen
+// platform's note that it cannot size windows to their hints.
+class WarningCollector {
+public:
+    WarningCollector() {
+        s_messages.clear();
+        m_previous = qInstallMessageHandler(handle);
+        s_previous = m_previous;
+    }
+    ~WarningCollector() { qInstallMessageHandler(m_previous); }
+    QStringList messages() const { return s_messages; }
+
+private:
+    static void handle(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+        if (type != QtDebugMsg && type != QtInfoMsg
+            && !message.contains(QLatin1String("propagateSizeHints")))
+            s_messages << message;
+        if (s_previous)
+            s_previous(type, context, message);
+    }
+    static inline QStringList s_messages;
+    static inline QtMessageHandler s_previous = nullptr;
+    QtMessageHandler m_previous = nullptr;
+};
+
 class OmawriteTest : public QObject {
     Q_OBJECT
 
@@ -470,6 +495,103 @@ private slots:
         QMetaObject::invokeMethod(editor,"undo");
         QCOMPARE(editor->property("text").toString(),QString("a note\nanother line"));
         backend.discardRecovery();
+    }
+
+    // Drives the real window from the keyboard over a throwaway notes folder,
+    // failing on any warning QML prints along the way.
+    void drivesTheNotesWindowFromTheKeyboard() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Alpha.md"), "# Alpha\n\n## One\n");
+        writeFile(directory.filePath("Beta.md"), "# Beta\n\n## Two\n\n## Three\n");
+        qputenv("OMAWRITE_NOTES_FOLDER", directory.path().toUtf8());
+        const auto cleanup = qScopeGuard([] { qunsetenv("OMAWRITE_NOTES_FOLDER"); });
+        WarningCollector warnings;
+
+        Backend backend;
+        QQmlEngine engine;
+        exposeContext(engine, backend);
+        auto *library = qvariant_cast<NotesLibrary *>(engine.rootContext()->contextProperty("notes"));
+        QVERIFY(library);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1280, 820);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_COMPARE(library->noteCount(), 2);
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        auto *palette = findInWindow<QObject *>(window, "commandPalette");
+        auto *paletteList = findInWindow<QObject *>(palette, "paletteList");
+        auto *sidebar = findInWindow<QQuickItem *>(window, "notesSidebar");
+        auto *inspector = findInWindow<QQuickItem *>(window, "inspector");
+        QVERIFY(palette && paletteList && sidebar && inspector);
+        const auto currentPath = [workspace] { return workspace->activeBackend()->fileUrl().toLocalFile(); };
+        const auto topRow = [palette] {
+            const QVariantList rows = palette->property("rows").toList();
+            return rows.isEmpty() ? QVariantMap() : rows.first().toMap();
+        };
+        const auto outlineTitles = [inspector] {
+            QStringList titles;
+            for (const QVariant &heading : inspector->property("outline").toList())
+                titles << heading.toMap().value("title").toString();
+            return titles;
+        };
+
+        // Ctrl+P switches notes: the top row for a query opens on Enter.
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        QCOMPARE(palette->property("mode").toString(), QString("notes"));
+        typeInto(window, "beta");
+        QTRY_COMPARE(topRow().value("title").toString(), QString("Beta"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!palette->property("opened").toBool());
+        QTRY_COMPARE(currentPath(), directory.filePath("Beta.md"));
+
+        // Ctrl+Shift+P runs a command: here, showing the inspector.
+        QVERIFY(!inspector->isVisible());
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        QCOMPARE(palette->property("mode").toString(), QString("commands"));
+        typeInto(window, "show inspector");
+        QTRY_COMPARE(topRow().value("id").toString(), QString("inspector"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!palette->property("opened").toBool());
+        QTRY_VERIFY(inspector->isVisible());
+
+        // The inspector's outline follows the current document.
+        QTRY_COMPARE(outlineTitles(), QStringList({"Beta", "Two", "Three"}));
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        typeInto(window, "alpha");
+        QTRY_COMPARE(topRow().value("title").toString(), QString("Alpha"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(currentPath(), directory.filePath("Alpha.md"));
+        QTRY_COMPARE(outlineTitles(), QStringList({"Alpha", "One"}));
+        workspace->activeBackend()->replaceRange(0, 0, "# Added\n\n");
+        QTRY_COMPARE(outlineTitles(), QStringList({"Added", "Alpha", "One"}));
+
+        // Ctrl+Shift+F hides the sidebar and status bar; Esc brings them back.
+        auto *pane = qvariant_cast<QQuickItem *>(window->property("activePane"));
+        QVERIFY(pane);
+        auto *statusBar = findInWindow<QQuickItem *>(pane, "statusBar");
+        QVERIFY(statusBar);
+        QVERIFY(sidebar->isVisible());
+        QVERIFY(statusBar->isVisible());
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!sidebar->isVisible());
+        QVERIFY(!statusBar->isVisible());
+        QVERIFY(!inspector->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(sidebar->isVisible());
+        QVERIFY(statusBar->isVisible());
+        QVERIFY(inspector->isVisible());
+
+        workspace->activeBackend()->discardRecovery();
+        backend.discardRecovery();
+        QSettings().remove("workspace/folder");
+        QVERIFY2(warnings.messages().isEmpty(), qPrintable(warnings.messages().join('\n')));
     }
 
     void workspaceScreenshot() {
@@ -3955,6 +4077,12 @@ private:
         engine.rootContext()->setContextProperty("notes", new NotesLibrary(workspace));
         engine.rootContext()->setContextProperty("translator",
             new Translator(m_settingsDirectory.filePath("language"), ":/i18n", &engine));
+    }
+
+    // QTest::keyClicks takes only widgets.
+    static void typeInto(QWindow *window, const QString &text) {
+        for (const QChar character : text)
+            QTest::keyClick(window, character.toLatin1());
     }
 
     static void writeFile(const QString &path, const QByteArray &contents) {
