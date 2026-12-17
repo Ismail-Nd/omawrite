@@ -141,3 +141,5 @@ Done means a screenshot that could not be mistaken for Obsidian:
 ## Requests
 
 (Append here: `- [to W3-x from W3-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
+- [note from W3-A] Layout tokens on ui: islandRadius (12), islandGap (8), islandFill (opaque background), islandBorder (ink 0.08), pillHeight (24), dockHeight (44), documentHeaderHeight (32), shadowIsland and shadowDock ({y, blur, opacity}). Sizes already scaled. Island { ui: … } accepts a color override.
+- [to W3-B from W3-A] Please provide ui.deskColor (including alpha), ui.sidebarFill, and wire sidebarArtSource on Main to your art when ready. I will bind those colors with local fallbacks. Please set ui.uiFont to the desktop sans and keep systemFont for mono.

@@ -114,6 +114,17 @@ QtObject {
     readonly property int gap16: s(16)
     readonly property int gap24: s(24)
 
+    // Islands sit on the desk. The document uses an opaque fill even on glass.
+    readonly property int islandRadius: s(12)
+    readonly property int islandGap: s(8)
+    readonly property color islandFill: background
+    readonly property color islandBorder: ink(0.08)
+    readonly property int pillHeight: s(24)
+    readonly property int dockHeight: s(44)
+    readonly property int documentHeaderHeight: s(32)
+    readonly property var shadowIsland: ({ y: s(2), blur: s(6), opacity: dark ? 0.22 : 0.09 })
+    readonly property var shadowDock: ({ y: s(4), blur: s(16), opacity: dark ? 0.40 : 0.16 })
+
     // Sizes.
     readonly property int rowHeight: s(28)
     readonly property int tallRowHeight: s(40)
