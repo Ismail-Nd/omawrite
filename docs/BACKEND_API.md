@@ -1,0 +1,94 @@
+# Omawrite notes API
+
+The global QML context property `notes` follows `backend.workspace()` automatically, including folder changes, tab switches, saves and renames. Choose the root with `workspace.folder = selectedFolder`. Use local filesystem paths for strings, or the note's `url` with `workspace.openFile(url)`. Folder arguments accept absolute paths inside the root, root-relative folders, or `""` for the root. All positions are zero-based UTF-16 offsets.
+
+## State
+
+| Property | QML example | Meaning |
+|---|---|---|
+| string rootPath | `enabled: notes.rootPath !== ""` | Absolute root, empty until chosen |
+| bool indexing | `running: notes.indexing` | Background index in progress |
+| int noteCount | `text: notes.noteCount` | Total Markdown files |
+| string currentPath | `text: notes.currentPath` | Active file or empty |
+| bool currentPinned | `checked: notes.currentPinned` | Active file is pinned |
+| string currentFolder | `notes.currentFolder = model.folder` | Writable, direct children only. Default `"*"` shows all folders |
+| string currentTag | `notes.currentTag = model.tag` | Writable, intersects currentFolder. Empty clears it |
+| string sortBy | `notes.sortBy = "title"` | Writable, "modified" (newest first, default) or "title" |
+| string searchQuery | `onTextChanged: notes.searchQuery = text` | Writable, full text across library, empty clears results |
+| string quickQuery | `onTextChanged: notes.quickQuery = text` | Writable, fuzzy title and path, empty shows recent first |
+| string error | `text: notes.error` | Last library error |
+
+Each property has its own `<property>Changed()` signal. Model objects are constant, with notifying `count` and `get(index)` returning a role map, e.g. `workspace.openFile(notes.quickResults.get(0).url)`.
+
+## Models
+
+| ListView binding | Roles |
+|---|---|
+| `model: notes.folders` | string name, path (absolute), folder (relative), int depth (top level 0), noteCount (direct children). Root omitted |
+| `model: notes.tags` | string tag (without #), int noteCount |
+| `model: notes.noteList` | Common note roles, filtered and sorted as above |
+| `model: notes.searchResults` | Common roles plus int matchStart (document), matchLength, matchCount and list matchRanges of {start, length} relative to snippet |
+| `model: notes.quickResults` | Common roles plus int score |
+| `model: notes.backlinks` | Common roles for notes linking to currentPath |
+| `model: notes.pinned` | Common roles, persisted per library |
+| `model: notes.recent` | Common roles, up to 30 most recently activated notes, persisted per library |
+| `model: notes.templates` | Common roles for notes under Templates/ (case insensitive) |
+
+Common roles are string `path` (absolute), url `url`, string `relativePath`, `folder` (relative), `fileName` (with extension), `title` (first heading or file stem), `snippet`, date `modified`, int `wordCount`, string lists `tags` and `links`, bool `pinned`.
+
+```qml
+ListView {
+    model: notes.noteList
+    delegate: ItemDelegate {
+        required property var model
+        text: model.title
+        onClicked: workspace.openFile(model.url)
+    }
+}
+```
+
+## Actions and signals
+
+File actions return void. Creation and daily notes open automatically in the workspace. Rename and move preserve open tabs. Confirm trash in the UI first. File changes refresh the models automatically. Listen for completion and errors instead of assuming synchronous results.
+
+| QML example | Effect |
+|---|---|
+| `notes.createNote("Projects", "Plan")` | Creates Plan.md with a title heading, choosing a unique name |
+| `notes.createFolder("", "Projects")` | Creates one child folder |
+| `notes.renameNote(model.path, "Design", true)` | Renames the file. Optional final bool defaults to false and enables rewriting wiki targets in other notes. Heading stays intact |
+| `notes.moveNote(model.path, "Archive")` | Moves into an existing folder |
+| `notes.trashNote(model.path)` | Moves to desktop trash. Refuses unsaved edits |
+| `notes.setPinned(model.path, !model.pinned)` | Pins or unpins |
+| `notes.openDailyNote()` | Opens or creates Daily/YYYY-MM-DD.md using Templates/Daily.md if present |
+| `notes.createFromTemplate(model.path, "", "Plan")` | Creates a note using the template, expanding {{title}} and {{date}} |
+| `const path = notes.resolveWikiLink("Plan")` | Returns absolute path or empty string. Supports aliases and anchors |
+| `notes.openNote(path)` | Opens a library note via the workspace |
+| `notes.exportHtml(selectedFile.toString())` | Exports active buffer, including edits, to a local .html file |
+| `notes.exportPdf(selectedFile.toString())` | Same for PDF. Exports accept absolute paths or file URLs |
+| `notes.refresh()` | Requests a full rescan |
+
+```qml
+Connections {
+    target: notes
+    function onFailed(message) { errorLabel.text = message }
+    function onCompleted(action, path) { console.log(action, path) }
+    function onNoteCountChanged() { console.log(notes.noteCount) }
+}
+```
+
+`completed(string action, string path)` uses the file action method name and resulting absolute path (old path for trash). `failed(string message)` reports failures, including partial link updates.
+
+## Live editor statistics
+
+Use the active Backend, `workspace.activeBackend`, or a pane's own document backend. No need to push editor text into the library.
+
+| Property | Example |
+|---|---|
+| int wordCount | `text: current.wordCount` |
+| int characterCount | `text: current.characterCount` |
+| int readingMinutes | `text: current.readingMinutes` (200 words/min, rounded up) |
+| list outline | `model: current.outline`, then `text: modelData.title`, `leftPadding: modelData.level * 12`, `onClicked: editor.cursorPosition = modelData.position` |
+
+Word count and reading time notify via `wordCountChanged()`, character count and outline via `statisticsChanged()`.
+
+## Requests from UI
