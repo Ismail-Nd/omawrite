@@ -20,6 +20,8 @@ SOURCES += \
 
 RESOURCES += src/resources.qrc
 
+HEADERS += src/themestore.h
+SOURCES += src/themestore.cpp
 HEADERS += src/workspace.h
 SOURCES += src/workspace.cpp
 HEADERS += src/markdownmetadata.h
