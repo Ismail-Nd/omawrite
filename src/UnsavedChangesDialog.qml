@@ -13,6 +13,18 @@ Dialog {
     property int containerHeight: 320
     property real textScale: 1
 
+    // "&Save" becomes "<u>S</u>ave": the access key after the ampersand,
+    // underlined, so each translation keeps its own.
+    function accessKey(label) {
+        const at = label.indexOf("&");
+        return at >= 0 && at + 1 < label.length ? label[at + 1].toUpperCase() : "";
+    }
+    function accessKeyLabel(label) {
+        const at = label.indexOf("&");
+        if (at < 0 || at + 1 >= label.length) return label;
+        return label.slice(0, at) + "<u>" + label[at + 1] + "</u>" + label.slice(at + 2);
+    }
+
     signal saveRequested()
     signal discardRequested()
     signal cancelRequested()
@@ -29,19 +41,19 @@ Dialog {
     padding: 20
 
     Shortcut {
-        sequence: "Alt+C"
+        sequence: "Alt+" + root.accessKey(qsTr("&Cancel"))
         enabled: root.opened
         onActivated: cancelButton.clicked()
     }
 
     Shortcut {
-        sequence: "Alt+D"
+        sequence: "Alt+" + root.accessKey(qsTr("&Discard"))
         enabled: root.opened
         onActivated: discardButton.clicked()
     }
 
     Shortcut {
-        sequence: "Alt+S"
+        sequence: "Alt+" + root.accessKey(qsTr("&Save"))
         enabled: root.opened
         onActivated: saveButton.clicked()
     }
@@ -56,7 +68,7 @@ Dialog {
         spacing: 12
 
         Label {
-            text: "Unsaved changes"
+            text: qsTr("Unsaved changes")
             color: root.strongTextColor
             font.family: "IBM Plex Mono"
             font.pixelSize: Math.round(16 * root.textScale)
@@ -65,7 +77,7 @@ Dialog {
 
         Label {
             width: parent.width
-            text: "Save changes to " + root.fileName + " before closing?"
+            text: qsTr("Save changes to %1 before closing?").arg(root.fileName)
             color: root.textColor
             wrapMode: Text.Wrap
             font.family: "IBM Plex Mono"
@@ -85,8 +97,8 @@ Dialog {
 
             SquareDialogButton {
                 id: cancelButton
-                text: "Cancel"
-                formattedText: "<u>C</u>ancel"
+                text: qsTr("&Cancel").replace("&", "")
+                formattedText: root.accessKeyLabel(qsTr("&Cancel"))
                 darkMode: root.darkMode
                 textScale: root.textScale
                 labelColor: root.textColor
@@ -99,8 +111,8 @@ Dialog {
 
             SquareDialogButton {
                 id: discardButton
-                text: "Discard"
-                formattedText: "<u>D</u>iscard"
+                text: qsTr("&Discard").replace("&", "")
+                formattedText: root.accessKeyLabel(qsTr("&Discard"))
                 darkMode: root.darkMode
                 textScale: root.textScale
                 labelColor: root.textColor
@@ -116,8 +128,8 @@ Dialog {
 
             SquareDialogButton {
                 id: saveButton
-                text: "Save"
-                formattedText: "<u>S</u>ave"
+                text: qsTr("&Save").replace("&", "")
+                formattedText: root.accessKeyLabel(qsTr("&Save"))
                 primary: true
                 darkMode: root.darkMode
                 textScale: root.textScale

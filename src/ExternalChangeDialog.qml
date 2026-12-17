@@ -50,7 +50,7 @@ Dialog {
         spacing: 12
 
         Label {
-            text: root.deleted ? "File removed" : "File changed"
+            text: root.deleted ? qsTr("File removed") : qsTr("File changed")
             color: root.strongTextColor
             font.family: "IBM Plex Mono"
             font.pixelSize: Math.round(16 * root.textScale)
@@ -60,10 +60,10 @@ Dialog {
         Label {
             width: parent.width
             text: root.deleted
-                ? "This file was removed outside Omawrite. Keep your text as an unsaved document?"
+                ? qsTr("This file was removed outside Omawrite. Keep your text as an unsaved document?")
                 : (root.locallyModified
-                   ? "This file changed outside Omawrite. Reloading will discard your changes."
-                   : "This file changed outside Omawrite.")
+                   ? qsTr("This file changed outside Omawrite. Reloading will discard your changes.")
+                   : qsTr("This file changed outside Omawrite."))
             color: root.textColor
             wrapMode: Text.Wrap
             font.family: "IBM Plex Mono"
@@ -84,7 +84,7 @@ Dialog {
             SquareDialogButton {
                 id: keepButton
                 objectName: "keepButton"
-                text: "Keep Mine"
+                text: qsTr("Keep Mine")
                 darkMode: root.darkMode
                 textScale: root.textScale
                 labelColor: root.deleted ? "#ffffff" : root.textColor
@@ -104,7 +104,7 @@ Dialog {
             SquareDialogButton {
                 id: reloadButton
                 objectName: "reloadButton"
-                text: "Reload"
+                text: qsTr("Reload")
                 // There is nothing to reload from a removed file. Should it
                 // come back, the dialog turns into a change and this returns.
                 visible: !root.deleted

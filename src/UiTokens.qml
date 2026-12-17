@@ -49,7 +49,8 @@ QtObject {
 
     // Corners follow the windows: rows and buttons never round past 4 px.
     readonly property int radiusSmall: Math.min(4, windowRadius)
-    readonly property int radiusCard: Math.min(10, windowRadius)
+    readonly property int radiusCard: Math.min(4, windowRadius)
+    readonly property int radiusThumb: Math.min(2, windowRadius)
 
     // Type, at 11 / 12 / 13 / 14 like Monodrive's caption, small, body, title.
     readonly property string uiFont: "IBM Plex Mono"

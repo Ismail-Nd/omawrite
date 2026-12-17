@@ -71,6 +71,28 @@ ApplicationWindow {
             close();
         } else requestTabClose(0);
     }
+    // Opening a search result lands on its match once the note is showing,
+    // which may be a moment later when it opens in a new tab.
+    property var pendingJump: null
+    function openAt(url, position) {
+        pendingJump = { url: url.toString(), position: position };
+        workspace.openFile(url);
+        Qt.callLater(applyPendingJump);
+    }
+    function applyPendingJump() {
+        if (!pendingJump || !activePane || current.fileUrl.toString() !== pendingJump.url) return;
+        const position = pendingJump.position;
+        pendingJump = null;
+        activePane.jumpTo(position);
+    }
+    Connections {
+        target: window.current
+        function onFileUrlChanged() { Qt.callLater(window.applyPendingJump); }
+    }
+    onActivePaneChanged: Qt.callLater(applyPendingJump)
+
+    function showToast(text) { toast.text = text; toast.open(); toastTimer.restart(); }
+
     function focusEditor() {
         if (activePane) activePane.focusEditor();
     }
@@ -166,8 +188,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+I"; onActivated: { focusMode = false; inspectorVisible = !inspectorVisible; } }
     Shortcut { sequence: "Ctrl+Shift+F"; onActivated: focusMode = !focusMode }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: backend.newWindow() }
-    Shortcut { sequence: "Ctrl+P"; onActivated: palette.show("notes") }
-    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: palette.show("commands") }
+    Shortcut { sequence: "Ctrl+P"; onActivated: commandSheet.show("notes") }
+    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: commandSheet.show("commands") }
     Shortcut { sequence: "Ctrl+Shift+E"; onActivated: runCommand("search-notes") }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: window.library !== null; onActivated: window.library.openDailyNote() }
     Shortcut { sequence: "F2"; enabled: window.library !== null; onActivated: runCommand("rename") }
@@ -268,6 +290,13 @@ ApplicationWindow {
         target: window.library
         ignoreUnknownSignals: true
         function onFailed(message) { errorDialog.show(message); }
+        function onCompleted(action, path) {
+            const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown)$/i, "");
+            if (action === "trashNote") window.showToast(qsTr("Moved “%1” to the trash").arg(name));
+            else if (action === "renameNote") window.showToast(qsTr("Renamed to “%1”").arg(name));
+            else if (action === "moveNote") window.showToast(qsTr("Moved “%1”").arg(name));
+            else if (action === "exportHtml" || action === "exportPdf") window.showToast(qsTr("Exported %1").arg(path.slice(path.lastIndexOf("/") + 1)));
+        }
     }
 
     Menu {
@@ -295,8 +324,37 @@ ApplicationWindow {
         }
     }
 
+    // A 36 px toast above the status bar says what just happened, past tense,
+    // and goes by itself.
+    Popup {
+        id: toast
+        property string text
+        objectName: "toast"
+        modal: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+        x: Math.round((window.width - width) / 2)
+        y: window.height - height - theme.statusHeight - theme.s(12)
+        height: theme.s(36)
+        padding: 0
+        leftPadding: theme.s(14)
+        rightPadding: theme.s(14)
+        enter: Transition {}
+        exit: Transition {}
+        background: Rectangle { color: theme.floating; radius: theme.radiusCard; border.color: theme.outline }
+        contentItem: Label {
+            text: toast.text
+            color: theme.text
+            font.family: theme.uiFont
+            font.pixelSize: theme.body
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+        }
+        Timer { id: toastTimer; interval: 3000; onTriggered: toast.close() }
+    }
+
     CommandPalette {
-        id: palette
+        id: commandSheet
         objectName: "commandPalette"
         ui: theme
         workspace: window.workspace
@@ -325,6 +383,7 @@ ApplicationWindow {
             Layout.preferredWidth: Math.min(theme.sidebarWidth, window.width * 0.3)
             Layout.fillHeight: true
             onOpenUrl: function(url) { window.workspace.openFile(url); }
+            onOpenAt: function(url, position) { window.openAt(url, position); }
             onChooseFolder: folderDialog.open()
             onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
             onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
@@ -351,7 +410,7 @@ ApplicationWindow {
                 inspectorOpen: window.inspectorVisible
                 onToggleSidebar: window.sidebarVisible = !window.sidebarVisible
                 onToggleInspector: window.inspectorVisible = !window.inspectorVisible
-                onOpenPalette: palette.show("commands")
+                onOpenPalette: commandSheet.show("commands")
                 onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
             }
             Rectangle { visible: tabStrip.visible; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }

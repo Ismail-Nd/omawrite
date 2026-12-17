@@ -13,6 +13,7 @@ Rectangle {
     required property var library
     required property var current
     signal openUrl(url url)
+    signal openAt(url url, int position)
     signal chooseFolder()
     signal createRequested(bool directory)
     signal moveRequested(string source, string destination)
@@ -35,13 +36,32 @@ Rectangle {
     function openFirstResult() {
         if (library && resultsRepeater.count > 0) {
             const first = library.searchResults.get(0);
-            if (first) sidebar.openUrl(first.url);
+            if (first) sidebar.openAt(first.url, first.matchStart);
         } else {
             for (let i = 0; i < workspace.files.length; ++i) {
                 const entry = workspace.files[i];
                 if (!entry.directory && matchesFilter(entry)) { sidebar.openUrl(entry.url); return; }
             }
         }
+    }
+    // The snippet with each match in full ink and medium weight, escaped so
+    // nothing in a note is read as markup.
+    function escapeHtml(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function highlighted(snippet, ranges) {
+        if (!ranges || ranges.length === 0) return escapeHtml(snippet);
+        const strong = ui.text.toString();
+        let out = "", at = 0;
+        const sorted = ranges.slice().sort(function(a, b) { return a.start - b.start; });
+        for (let i = 0; i < sorted.length; ++i) {
+            const r = sorted[i];
+            if (r.start < at) continue;
+            out += escapeHtml(snippet.slice(at, r.start))
+                + "<font color=\"" + strong + "\"><b>" + escapeHtml(snippet.substr(r.start, r.length)) + "</b></font>";
+            at = r.start + r.length;
+        }
+        return out + escapeHtml(snippet.slice(at));
     }
     function matchesFilter(entry) {
         return searchField.text === "" || entry.directory
@@ -142,9 +162,9 @@ Rectangle {
             Layout.preferredHeight: ui.fieldHeight
             visible: sidebar.hasFolder
             radius: ui.radiusSmall
-            color: ui.hover
+            color: ui.stripe
             border.width: 1
-            border.color: searchField.activeFocus ? ui.accent : "transparent"
+            border.color: searchField.activeFocus ? ui.accent : ui.outline
             OutlineIcon {
                 id: searchIcon
                 anchors.left: parent.left
@@ -180,6 +200,25 @@ Rectangle {
                     text: sidebar.library ? qsTr("Search notes") : qsTr("Filter notes")
                     color: ui.muted
                     font: searchField.font
+                }
+            }
+            Rectangle {
+                id: searchKeyCap
+                anchors.right: parent.right
+                anchors.rightMargin: ui.s(6)
+                anchors.verticalCenter: parent.verticalCenter
+                visible: searchField.text.length === 0 && !searchField.activeFocus
+                width: keyCapLabel.implicitWidth + ui.s(8)
+                height: ui.s(16)
+                radius: ui.radiusThumb
+                color: ui.hover
+                Label {
+                    id: keyCapLabel
+                    anchors.centerIn: parent
+                    text: "Ctrl+Shift+E"
+                    color: ui.muted
+                    font.family: ui.uiFont
+                    font.pixelSize: ui.s(10)
                 }
             }
             OutlineIconButton {
@@ -238,10 +277,10 @@ Rectangle {
                             }
                             Label {
                                 width: parent.width
-                                text: result.model.snippet
+                                text: sidebar.highlighted(result.model.snippet, result.model.matchRanges)
                                 color: ui.muted
                                 font.family: ui.uiFont; font.pixelSize: ui.caption
-                                elide: Text.ElideRight; textFormat: Text.PlainText
+                                elide: Text.ElideRight; textFormat: Text.StyledText
                                 maximumLineCount: 1
                             }
                         }
@@ -250,7 +289,7 @@ Rectangle {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: sidebar.openUrl(result.model.url)
+                            onClicked: sidebar.openAt(result.model.url, result.model.matchStart)
                         }
                     }
                 }

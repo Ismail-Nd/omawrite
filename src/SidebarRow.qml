@@ -39,6 +39,14 @@ Item {
         color: row.current ? ui.selected : mouse.containsMouse ? ui.hover : "transparent"
         border.width: row.dropTarget ? 2 : 0
         border.color: ui.accent
+        // "You are here" carries a 2 px accent mark at the row's leading edge.
+        Rectangle {
+            visible: row.current
+            width: 2
+            height: parent.height
+            radius: 1
+            color: ui.accent
+        }
     }
 
     RowLayout {

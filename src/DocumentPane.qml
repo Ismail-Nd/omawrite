@@ -1201,6 +1201,27 @@ Item {
                     onClicked: fontPicker.opened ? fontPicker.close() : fontPicker.open()
                 }
 
+                // Where the note lives in the notes folder, folder › note.
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property string relative: {
+                        const url = backend.fileUrl.toString();
+                        const folder = win.workspace && win.workspace.folder.toString() !== "" ? win.workspace.folder.toString() + "/" : "";
+                        if (url === "") return "";
+                        const inside = folder !== "" && url.indexOf(folder) === 0;
+                        return decodeURIComponent(inside ? url.slice(folder.length) : url.slice(url.lastIndexOf("/") + 1));
+                    }
+                    visible: relative !== ""
+                    text: relative.replace(/\.(md|markdown)$/i, "").split("/").join("  ›  ")
+                    color: win.ui.text
+                    opacity: 0.8
+                    font.family: win.ui.uiFont
+                    font.pixelSize: win.ui.caption
+                    elide: Text.ElideLeft
+                    width: Math.min(implicitWidth, statusBar.width * 0.35)
+                    textFormat: Text.PlainText
+                }
+
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     text: backend.status
