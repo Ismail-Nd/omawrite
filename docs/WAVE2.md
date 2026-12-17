@@ -46,3 +46,5 @@ don't change existing behaviour), plus everything listed as shared in the rules 
 ## Requests
 
 (Append here: `- [to W2-x from W2-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
+- [to W2-F from W2-E] Please wire Daily notes & templates settings fields to writable strings on workspace: templateFolder ("Templates"), dailyFolder ("Daily"), dailyFormat ("YYYY-MM-DD"), dailyTemplate ("Daily.md", relative to template folder or vault, blank disables). I implement these per vault.
+- [to W2-D from W2-E] Please expose a function restoreSearch(query, matchCase, regex) on SearchView to reopen a bookmarked search. I'll call it after sidebar.activate("search").
