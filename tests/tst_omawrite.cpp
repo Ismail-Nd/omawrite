@@ -578,9 +578,8 @@ private slots:
                               item->mapToScene(item->boundingRect().center()).toPoint());
         };
         click(chip("status"));
-        auto *value = findInWindow<QQuickItem *>(notes.window, "propertyValue");
-        QVERIFY(value);
-        QTRY_VERIFY(value->hasActiveFocus());
+        QTRY_VERIFY(notes.window->activeFocusItem() && notes.window->activeFocusItem()->objectName() == "propertyValue");
+        auto *value = notes.window->activeFocusItem();
         QCOMPARE(value->property("text").toString(), "Draft");
         value->setProperty("text", "Published");
         QTest::keyClick(notes.window, Qt::Key_Return);
@@ -601,6 +600,7 @@ private slots:
         QCOMPARE(editor->property("cursorPosition").toInt(), 1);
         notes.window->setProperty("viewMode", "live");
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), published.indexOf("# Garden"));
+        QTRY_VERIFY(chip("tags")->x() > 0);
         click(chip("tags"));
         QTRY_VERIFY(value->hasActiveFocus());
         value->setProperty("text", "seeds");
@@ -608,10 +608,45 @@ private slots:
         QTRY_COMPARE(text(), QByteArray(published).replace("plants]", "plants, seeds]"));
         QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
         QTRY_COMPARE(text(), published);
+        click(chip("due"));
+        QTRY_VERIFY(value->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QCOMPARE(text(), published);
         notes.window->setProperty("viewMode", "read");
         auto *reader = findInWindow<QQuickItem *>(pane, "readView");
         QVERIFY(reader);
         QTRY_VERIFY(findInWindow<QQuickItem *>(reader, "propertyChip-status"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void addsAPropertyFromTheKeyboard() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("New.md");
+        writeFile(path, "Body");
+        writeFile(dir.filePath("Other.md"), "---\ngoal: 1200\n---\nOther");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        QTest::keyClick(notes.window, Qt::Key_Semicolon, Qt::ControlModifier);
+        const auto focused = [&notes](const QString &name) {
+            return notes.window->activeFocusItem() && notes.window->activeFocusItem()->objectName() == name;
+        };
+        QTRY_VERIFY(focused("propertyKey"));
+        QTest::keyClick(notes.window, Qt::Key_G);
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(focused("propertyValue"));
+        QTest::keyClick(notes.window, Qt::Key_4);
+        QTest::keyClick(notes.window, Qt::Key_2);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(editor->property("text").toString(), "---\ngoal: 42\n---\nBody");
+        const auto types = QJsonDocument::fromJson(readFile(dir.filePath(".omawrite/types.json"))).object();
+        QCOMPARE(types.value("types").toObject().value("goal").toString(), "number");
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(editor->property("text").toString(), "Body");
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
