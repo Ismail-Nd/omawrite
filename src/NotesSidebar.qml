@@ -32,6 +32,13 @@ Rectangle {
                                            : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
     signal settingsRequested()
+    function openCalendar() { calendar.show(dailyButton); }
+    CalendarPopover {
+        id: calendar
+        ui: sidebar.ui
+        library: sidebar.library
+        workspace: sidebar.workspace
+    }
     property string view: "files"
     readonly property bool searching: view === "search"
     readonly property bool filtered: view === "files" && library !== null && library.currentTag !== ""
@@ -651,7 +658,8 @@ Rectangle {
                             dragGhost.label = label;
                         }
                         onContextRequested: function(px, py) { sidebar.context(modelData, fileRow, px, py); }
-                        ToolTip.visible: hovered && !dragHandler.active && !renaming
+                        PreviewHover { id: hoverNote; path: fileRow.expandable ? "" : fileRow.modelData.path }
+                        ToolTip.visible: hovered && !dragHandler.active && !renaming && !(hoverNote.preview && hoverNote.preview.visible)
                         ToolTip.delay: 700
                         ToolTip.text: modelData.directory ? qsTr("Drop a note here to move it into this folder") : modelData.path
                         Timer {
@@ -771,10 +779,11 @@ Rectangle {
                     elide: Text.ElideRight
                 }
                 SideButton {
+                    id: dailyButton
                     objectName: "dailyNoteButton"
                     visible: sidebar.library !== null
-                    iconName: "calendar"; tooltip: qsTr("Today's note · Ctrl+Shift+D")
-                    onClicked: sidebar.library.openDailyNote()
+                    iconName: "calendar"; tooltip: qsTr("Calendar · Today (Ctrl+Shift+D)")
+                    onClicked: sidebar.openCalendar()
                 }
             }
             Timer {
@@ -803,8 +812,17 @@ Rectangle {
 
     // A note from one of the library's lists: its title, with the folder it
     // lives in as a muted detail.
+    component PreviewHover: HoverHandler {
+        required property string path
+        readonly property var preview: sidebar.Window.window ? sidebar.Window.window.pagePreview : null
+        onPointChanged: if (preview && hovered && path)
+            preview.track(parent, point.position.x, point.position.y, path, 0, point.modifiers, 600)
+        onHoveredChanged: if (preview && !hovered) preview.leave(parent)
+    }
+
     component NoteRow: SidebarRow {
         id: noteRow
+        PreviewHover { path: noteRow.model.path }
         required property var model
         width: sections.width
         height: visible ? implicitHeight : 0

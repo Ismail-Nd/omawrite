@@ -158,6 +158,9 @@ ApplicationWindow {
     }
     onActivePaneChanged: Qt.callLater(applyPendingJump)
 
+    readonly property alias pagePreview: preview
+    HoverPreview { id: preview; host: window; ui: theme }
+
     function showToast(text, undoFn) { toast.show(text, undoFn); }
     // What the document reports goes to a toast, except the routine news the
     // status bar already shows: opening, saving, a new file, unsaved changes.
@@ -195,6 +198,7 @@ ApplicationWindow {
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
         case "new-tab": workspace.newTab(); break;
+        case "calendar": sidebar.openCalendar(); break;
         case "daily": if (library) library.openDailyNote(); break;
         case "open": current.openDialog(); break;
         case "save": current.save(); break;
@@ -237,14 +241,14 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: window.sidebarOverlayOpen || window.panelOverlayOpen
+        enabled: !preview.visible && (window.sidebarOverlayOpen || window.panelOverlayOpen)
         onActivated: { window.closeOverlays(); window.focusEditor(); }
     }
     Shortcut {
         // Esc leaves focus mode only when nothing nearer to the writer, the
         // find bar or a popup, would take it.
         sequence: "Escape"
-        enabled: window.focusMode && !(window.activePane && window.activePane.searchOpen)
+        enabled: !preview.visible && window.focusMode && !(window.activePane && window.activePane.searchOpen)
         onActivated: window.focusMode = false
     }
 
@@ -336,6 +340,7 @@ ApplicationWindow {
     Connections {
         target: window.library
         ignoreUnknownSignals: true
+        function onTemplateCursor(url, position) { window.openAt(url, position); }
         function onFailed(message) { errorDialog.show(message); }
         function onCompleted(action, path) {
             const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown)$/i, "");
