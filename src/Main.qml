@@ -226,12 +226,8 @@ ApplicationWindow {
         case "quit": window.close(); break;
         }
     }
-    CommandRegistry { id: registry; host: window }
+    CommandRegistry { id: registry; host: window; bindMainKeys: true; bindPaneKeys: true }
     readonly property var commands: registry.entries
-    Shortcut { sequence: "Alt+Left"; onActivated: navigate(-1) }
-    Shortcut { sequence: "Alt+Right"; onActivated: navigate(1) }
-    Shortcut { sequence: "Ctrl+E"; onActivated: runCommand("toggle-source") }
-    Shortcut { sequence: "Ctrl+Shift+R"; onActivated: runCommand("read") }
 
     onClosing: function(event) {
         if (closeConfirmed) return;
@@ -239,25 +235,11 @@ ApplicationWindow {
         closingAll = true;
         closeNext();
     }
-    Shortcut { sequence: "Ctrl+W"; onActivated: { closingAll = false; requestTabClose(workspace.activeIndex); } }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: window.close() }
-    Shortcut { sequence: "Ctrl+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + 1) % documents.count }
-    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: workspace.activeIndex = (workspace.activeIndex + documents.count - 1) % documents.count }
-    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: folderDialog.open() }
-    Shortcut { sequence: "Ctrl+\\"; onActivated: toggleSidebar() }
-    Shortcut { sequences: ["Ctrl+Shift+B", "Ctrl+Shift+I"]; onActivated: toggleInspector() }
     Shortcut {
         sequence: "Escape"
         enabled: window.sidebarOverlayOpen || window.panelOverlayOpen
         onActivated: { window.closeOverlays(); window.focusEditor(); }
     }
-    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: focusMode = !focusMode }
-    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: backend.newWindow() }
-    Shortcut { sequence: "Ctrl+P"; onActivated: commandSheet.show("notes") }
-    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: commandSheet.show("commands") }
-    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: runCommand("search-notes") }
-    Shortcut { sequence: "Ctrl+Shift+D"; enabled: window.library !== null; onActivated: window.library.openDailyNote() }
-    Shortcut { sequence: "F2"; enabled: window.library !== null; onActivated: runCommand("rename") }
     Shortcut {
         // Esc leaves focus mode only when nothing nearer to the writer, the
         // find bar or a popup, would take it.
@@ -396,7 +378,7 @@ ApplicationWindow {
         containerWidth: window.width
         containerHeight: window.height
         onOpenUrl: function(url) { window.workspace.openFile(url); }
-        onCommandTriggered: function(id) { Qt.callLater(window.runCommand, id); }
+        onCommandTriggered: function(id) { Qt.callLater(registry.run, id); }
         onHeadingRequested: function(position) { window.activePane.jumpTo(position); }
         onTagRequested: function(tag) { window.showSidebar(); sidebar.showTag(tag); }
         onCreateNote: function(title) { window.createNote(title); }

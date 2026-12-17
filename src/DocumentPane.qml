@@ -215,17 +215,7 @@ Item {
         onTriggered: win.updateSearch(true)
     }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+S"
-        onActivated: backend.save()
-    }
 
-    Shortcut {
-        enabled: win.visible && !editor.readOnly
-        sequence: "Ctrl+H"
-        onActivated: win.openSearch(true)
-    }
 
     Shortcut {
         enabled: win.visible && !editor.readOnly
@@ -255,67 +245,15 @@ Item {
         onActivated: editor.insertLink()
     }
 
-    Shortcut {
-        enabled: win.visible
-        sequences: ["Ctrl+?", "Ctrl+/", "F1"]
-        onActivated: shortcutsDialog.open()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        // Ctrl++ is a different shortcut to Qt, not a shifted Ctrl+=, and it is
-        // the only one a layout that puts + on its own key can reach.
-        sequences: ["Ctrl+=", "Ctrl++"]
-        onActivated: backend.increaseTextSize()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+-"
-        onActivated: backend.decreaseTextSize()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+0"
-        onActivated: backend.resetTextSize()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+O"
-        onActivated: backend.openDialog()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+N"
-        onActivated: workspace.newTab()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+Shift+S"
-        onActivated: backend.saveAsDialog()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+Alt+P"
-        onActivated: backend.printDocument()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+Shift+C"
-        onActivated: backend.copyAsHtml()
-    }
 
-    Shortcut {
-        enabled: win.visible
-        sequences: ["Meta+F", "F11"]
-        onActivated: toggleFullScreen()
-    }
 
     Shortcut {
         enabled: win.visible && !editor.readOnly
@@ -331,11 +269,6 @@ Item {
         onActivated: win.redoEdit()
     }
 
-    Shortcut {
-        enabled: win.visible
-        sequence: "Ctrl+F"
-        onActivated: win.openSearch(false)
-    }
 
     Shortcut {
         sequence: "Ctrl+G"

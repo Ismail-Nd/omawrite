@@ -1081,8 +1081,8 @@ private slots:
             return titles;
         };
 
-        // Ctrl+P switches notes: the top row for a query opens on Enter.
-        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        // Ctrl+O switches notes: the top row for a query opens on Enter.
+        QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
         QTRY_VERIFY(palette->property("opened").toBool());
         QCOMPARE(palette->property("mode").toString(), QString("notes"));
         typeInto(window, "beta");
@@ -1104,7 +1104,7 @@ private slots:
 
         // The inspector's outline follows the current document.
         QTRY_COMPARE(outlineTitles(), QStringList({"Beta", "Two", "Three"}));
-        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
         QTRY_VERIFY(palette->property("opened").toBool());
         typeInto(window, "alpha");
         QTRY_COMPARE(topRow().value("title").toString(), QString("Alpha"));
@@ -1134,6 +1134,58 @@ private slots:
         backend.discardRecovery();
         QSettings().remove("workspace/folder");
         QVERIFY2(warnings.messages().isEmpty(), qPrintable(warnings.messages().join('\n')));
+    }
+
+    void waveOneNavigationAndPalette() {
+        QTemporaryDir directory;
+        const QString first = directory.filePath("First.md");
+        const QString second = directory.filePath("Second.md");
+        writeFile(first, "# First\n\n## Details\n\n#planning\n");
+        writeFile(second, "# Second\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        auto *window = notes.window;
+        QVERIFY(notes.open(first));
+        QTRY_VERIFY(notes.library->tags()->count() > 0);
+        QTRY_VERIFY(window->property("visit").toInt() >= 0);
+        auto *sheet = findInWindow<QObject *>(window, "commandPalette");
+        auto *input = findInWindow<QObject *>(sheet, "paletteInput");
+        QVERIFY(sheet && input);
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        const auto row = [sheet] {
+            return sheet->property("rows").toList().value(0).toMap();
+        };
+        input->setProperty("text", "@det");
+        QTRY_COMPARE(row().value("title").toString(), QString("Details"));
+        input->setProperty("text", "#plan");
+        QTRY_COMPARE(row().value("title").toString(), QString("planning"));
+        input->setProperty("text", "/table");
+        QTRY_COMPARE(row().value("id").toString(), QString("insert-table"));
+        input->setProperty("text", ">toggle markdown");
+        QTRY_COMPARE(row().value("id").toString(), QString("toggle-source"));
+        input->setProperty("text", "second");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), second);
+        QTRY_VERIFY(window->property("visit").toInt() > 0);
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(notes.currentPath(), first);
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(notes.currentPath(), second);
+        QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+        QTRY_COMPARE(window->property("viewMode").toString(), QString("source"));
+        QTest::keyClick(window, Qt::Key_R, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(window->property("viewMode").toString(), QString("read"));
+        QTRY_VERIFY(notes.editor()->property("readOnly").toBool());
+        QTest::keyClick(window, Qt::Key_R, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(window->property("viewMode").toString(), QString("live"));
+        auto *menu = findInWindow<QQuickItem *>(window, "noteMenuButton");
+        QVERIFY(menu);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          menu->mapToScene(menu->boundingRect().center()).toPoint());
+        QTRY_VERIFY(findInWindow<QObject *>(window, "noteActions")->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     // [[ offers notes as they're typed, Enter writes the link, Esc leaves
