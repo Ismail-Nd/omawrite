@@ -1179,6 +1179,126 @@ private slots:
         QCOMPARE(backlinks.first().toObject().value("relativePath").toString(), "B.md");
     }
 
+    void dockSwitchesAllThreeViews() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Modes.md"), "# Modes\n\nA paragraph.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Modes.md")));
+        auto *dock = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        QVERIFY(dock);
+        for (const QString &mode : QStringList{"source", "read", "live"}) {
+            auto *button = findInWindow<QQuickItem *>(dock, "viewMode_" + mode);
+            QVERIFY(button && button->isVisible());
+            QTest::mouseClick(notes.window, Qt::LeftButton, {},
+                              button->mapToScene(button->boundingRect().center()).toPoint());
+            QTRY_COMPARE(notes.window->property("viewMode").toString(), mode);
+            QTRY_COMPARE(notes.editor()->isVisible(), mode != "read");
+            if (mode == "read")
+                QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readView"));
+        }
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void dockFadesWhileTypingAndReappears() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Typing.md"), "The desk\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Typing.md")));
+        auto *dock = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        QVERIFY(dock && dock->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_W);
+        QTRY_COMPARE(dock->opacity(), 0.0);
+        QVERIFY(!dock->isEnabled());
+        QTest::mouseMove(notes.window, QPoint(700, 293));
+        QTRY_COMPARE_WITH_TIMEOUT(dock->opacity(), 1.0, 700);
+        typeInto(notes.window, "riting ");
+        QTRY_COMPARE(dock->opacity(), 0.0);
+        QTest::qWait(350);
+        QCOMPARE(dock->opacity(), 0.0);
+        QTRY_COMPARE(dock->opacity(), 1.0);
+        QVERIFY(dock->isEnabled());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void dockTogglesRightIsland() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Tabs.md"), "# Tabs\n\n## A section\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Tabs.md")));
+        auto *panel = findInWindow<QQuickItem *>(notes.window, "inspector");
+        QVERIFY(panel && !panel->isVisible());
+        for (const auto &[control, tab] : QList<QPair<QString, QString>>{
+                 {"dockOutline", "outline"}, {"statusLinks", "links"}, {"dockInfo", "info"}}) {
+            auto *button = findInWindow<QQuickItem *>(notes.window, control);
+            QVERIFY(button);
+            QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+            QTRY_VERIFY(panel->isVisible());
+            QCOMPARE(panel->property("tab").toString(), tab);
+        }
+        QVERIFY(QMetaObject::invokeMethod(findInWindow<QQuickItem *>(notes.window, "dockInfo"), "clicked"));
+        QTRY_VERIFY(!panel->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void noteListOpensCardsAndRestoresLayout() {
+        QTemporaryDir directory;
+        const QString a = directory.filePath("First.md"), b = directory.filePath("Second.md");
+        writeFile(a, "# First\n\nOn the desk.\n");
+        writeFile(b, "# Second\n\nAn excerpt from the second note.\n");
+        {
+            NotesWindow notes(directory.path());
+            QVERIFY(notes.ok);
+            QVERIFY(notes.open(a));
+            auto *list = findInWindow<QQuickItem *>(notes.window, "noteListColumn");
+            auto *toggle = findInWindow<QQuickItem *>(notes.window, "noteListToggle");
+            QVERIFY(list && !list->isVisible() && toggle && toggle->isVisible());
+            QTest::mouseClick(notes.window, Qt::LeftButton, {},
+                              toggle->mapToScene(toggle->boundingRect().center()).toPoint());
+            QTRY_VERIFY(list->isVisible());
+            auto card = [&] { return findInWindow<QQuickItem *>(list, "noteCard:" + b); };
+            QTRY_VERIFY(card() && card()->width() > 0);
+            QCOMPARE(card()->property("title").toString(), "Second");
+            QVERIFY(card()->property("snippet").toString().contains("excerpt"));
+            QTest::mouseClick(notes.window, Qt::LeftButton, {},
+                              card()->mapToScene(card()->boundingRect().center()).toPoint());
+            QTRY_COMPARE(notes.currentPath(), b);
+            notes.window->setProperty("focusMode", true);
+            QTRY_VERIFY(!list->isVisible());
+            notes.window->setProperty("focusMode", false);
+            QTRY_VERIFY(list->isVisible());
+            notes.window->setProperty("inspectorVisible", true);
+            QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+            notes.keepUiState = true;
+        }
+        NotesWindow restored(directory.path());
+        QVERIFY(restored.ok);
+        QTRY_VERIFY(restored.window->property("listShown").toBool());
+        QVERIFY(restored.window->property("inspectorVisible").toBool());
+        auto *toggle = findInWindow<QQuickItem *>(restored.window, "noteListToggle");
+        QVERIFY(toggle && QMetaObject::invokeMethod(toggle, "clicked"));
+        QTRY_VERIFY(!restored.window->property("listShown").toBool());
+        QVERIFY2(restored.warnings.messages().isEmpty(), qPrintable(restored.warnings.messages().join('\n')));
+    }
+
+    void sidebarSearchShortcutStaysLocal() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Search.md"), "# Search\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Search.md")));
+        auto *field = findInWindow<QQuickItem *>(notes.window, "sidebarSearchBox");
+        QVERIFY(field && field->isVisible());
+        field->forceActiveFocus();
+        QTest::keyClick(notes.window, Qt::Key_K, Qt::ControlModifier);
+        auto search = [&] { return findInWindow<QQuickItem *>(notes.window, "searchViewField"); };
+        QTRY_VERIFY(search() && search()->hasActiveFocus());
+        QCOMPARE(notes.editor()->property("text").toString(), "# Search\n");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     // W3-A: a slim 32 px local header and a 44 px dock (at the
     // desktop's text scale), and no permanent formatting row under the tabs.
     void chromeHasLocalHeaderAndDockAndNoToolbar() {
