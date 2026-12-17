@@ -5,7 +5,6 @@
 #include <QUrl>
 
 class QImage;
-class NotesLibrary;
 struct NoteIndex;
 
 // Shared by the reader and the page preview. Keep navigation and folding
@@ -17,6 +16,7 @@ public:
     Q_INVOKABLE QVariantMap render(QObject *library, const QUrl &url, const QString &source,
                                    const QVariantMap &options) const;
     Q_INVOKABLE QVariantMap preview(QObject *library, const QString &path, int position) const;
+    Q_INVOKABLE QVariantList decorations(QObject *document) const;
     Q_INVOKABLE int anchorPosition(QObject *document, const QString &name) const;
 
     Q_INVOKABLE QString pasteImage(const QString &root, const QString &folder);

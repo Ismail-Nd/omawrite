@@ -21,7 +21,7 @@ Flickable {
                 lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
                     && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),
                 palette: pane.backend.themeColors, foreground: ui.text, background: ui.page,
-                light: ui.light, accent: ui.accent, attachments: host.attachmentsFolder || "attachments",
+                light: ui.light, accent: ui.accent, attachments: host.attachmentsFolder || pane.backend.uiState("attachmentsFolder", "attachments"),
                 folds: folds
             })
     }
@@ -69,12 +69,26 @@ Flickable {
         x: body.x
         width: body.width
         y: reader.inset
-        active: !reader.compact && reader.pane.propertyRows !== undefined
-        onActiveChanged: if (active) loadChips()
-        Component.onCompleted: if (active) loadChips()
-        function loadChips() {
-            if (source.toString() === "")
-                setSource("PropertyChips.qml", { ui: reader.ui, pane: reader.pane })
+        active: !reader.compact && reader.pane.propertyRows.length > 0
+        sourceComponent: PropertyChips { ui: reader.ui; pane: reader.pane }
+    }
+    Repeater {
+        id: underlays
+        delegate: Rectangle {
+            required property var modelData
+            readonly property var look: reader.pane.calloutLook(modelData.type)
+            x: body.x + modelData.bounds.x
+            y: body.y + modelData.bounds.y
+            width: modelData.bounds.width
+            height: modelData.bounds.height
+            color: modelData.color
+            radius: reader.ui.radiusSmall
+            Rectangle {
+                visible: parent.modelData.type !== ""
+                width: 2
+                height: parent.height
+                color: parent.look.color
+            }
         }
     }
     TextEdit {
@@ -97,6 +111,24 @@ Flickable {
         selectionColor: reader.pane.selectionFill
         selectedTextColor: reader.pane.selectionTextColor
         text: reader.page.html
+        function measure() { underlays.model = renderer.decorations(textDocument) }
+        onTextChanged: Qt.callLater(measure)
+        onContentSizeChanged: Qt.callLater(measure)
+        Repeater {
+            model: underlays.model
+            delegate: OutlineIcon {
+                required property var modelData
+                readonly property var look: reader.pane.calloutLook(modelData.type)
+                readonly property rect start: body.positionToRectangle(modelData.position)
+                visible: modelData.type !== ""
+                name: visible ? look.icon : ""
+                color: look.color
+                x: start.x
+                y: start.y + (start.height - height) / 2
+                width: reader.base
+                height: width
+            }
+        }
         onLinkActivated: href => reader.activate(href)
         MouseArea {
             anchors.fill: parent

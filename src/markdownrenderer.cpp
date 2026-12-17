@@ -2,6 +2,8 @@
 #include "noteslibrary.h"
 
 #include <md4c-html.h>
+#include <QAbstractTextDocumentLayout>
+#include <QTextTable>
 #include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
@@ -215,13 +217,12 @@ struct Reader {
                     title = type;
                     title[0] = title[0].toUpper();
                 }
-                const QStringList icons = {"❝", "!", "✓", "△", "ⓘ", "≡", "◇"};
                 if (!m.captured(2).isEmpty())
                     title = link({{"fold", id}}, title + (folded ? "  ›" : "  ⌄"), tint.name());
                 out += "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"" + QString::number(px(.7))
                     + "\"><tr><td bgcolor=\"" + blend(bg, tint, light ? .1 : .08)
                     + "\" style=\"border-left:2px solid " + tint.name() + "\"><b style=\"color:"
-                    + tint.name() + "\">" + icons.at(ansi) + "  " + title + "</b>";
+                    + tint.name() + "\"><a name=\"callout-" + type + "\"></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;" + title + "</b>";
                 ends.append("</td></tr></table>");
                 if (folded) skip = 1;
                 else if (m.captured().endsWith('\n')) out += "<p>";
@@ -268,11 +269,19 @@ struct Reader {
             R"re(<li class="task-list-item"><input [^>]+>\s*(?:\x{e002}(\d+)\x{e003})?([\s\S]*?)(?=</li>|<[uo]l>))re");
         html = rewrite(html, task, [&](const Match &m) {
             const bool done = m.captured().section('>', 1, 1).contains("checked");
-            const QString mark = done ? "☑" : "☐";
+            const QString mark = done ? "☑︎" : "☐";
             const auto box = depth || m.captured(1).isEmpty() ? mark
                 : link({{"task", m.captured(1).toInt()}}, mark, done ? accent.name() : muted);
             const auto label = done ? "<s>" + m.captured(2) + "</s>" : m.captured(2);
             return "<li style=\"list-style-type:none\">" + box + "&nbsp; " + label;
+        });
+        // QTextDocument ignores list-style-type:none on individual li
+        // elements. A task-only list already has its own markers.
+        static const QRegularExpression tasksOnly(
+            R"re(<ul>\s*((?:<li style="list-style-type:none">(?:(?!<ul>|</li>)[\s\S])*</li>\s*)+)</ul>)re");
+        html = rewrite(html, tasksOnly, [&](const Match &m) {
+            return m.captured(1).replace("<li style=\"list-style-type:none\">",
+                "<p style=\"margin-bottom:" + QString::number(px(.25)) + "px\">").replace("</li>", "</p>");
         });
         html.remove(QRegularExpression(R"(\x{e002}\d+\x{e003})"));
         html = quotes(html);
@@ -304,7 +313,12 @@ struct Reader {
             if (m.capturedStart("url") >= 0) {
                 const auto url = decode(m.captured("url"));
                 const auto label = m.captured("label");
-                if (actions.contains(url)) return raw;
+                if (label.contains("<img ")) {
+                    static const QRegularExpression linkedImage(R"re(<img src="([^"]*)" alt="([^"]*)")re");
+                    const auto picture = linkedImage.match(label);
+                    return image(decode(picture.captured(1)), path, decode(picture.captured(2)), depth);
+                }
+                if (actions.contains(url) && m.captured("attr").startsWith(" style=")) return raw;
                 if (url.startsWith("#fn-") || url.startsWith("#fnref-")) {
                     const auto id = m.captured("attr").section('"', 1, 1);
                     const auto name = id.startsWith("fnref-") ? "<a name=\"" + prefix + id + "\"></a>" : QString();
@@ -372,6 +386,43 @@ QVariantMap MarkdownRenderer::preview(QObject *library, const QString &path, int
     if (!notes || !notes->index().notes.contains(path)) return {};
     const auto &note = *notes->index().notes.constFind(path);
     return {{"url", QUrl::fromLocalFile(path)}, {"text", position > 0 ? section(note, position, false) : note.text}};
+}
+
+// Qt Quick paints cell backgrounds in text runs, leaving holes in the
+// padding. Use the actual layout boxes so the underlays follow reflow and
+// selection can still cross callouts, tables and code in one TextEdit.
+QVariantList MarkdownRenderer::decorations(QObject *document) const {
+    auto *quick = qobject_cast<QQuickTextDocument *>(document);
+    if (!quick || !quick->textDocument()) return {};
+    auto *doc = quick->textDocument();
+    auto *layout = doc->documentLayout();
+    QVariantList result;
+    auto pending = doc->rootFrame()->childFrames();
+    while (!pending.isEmpty()) {
+        auto *frame = pending.takeFirst();
+        pending.append(frame->childFrames());
+        auto *table = qobject_cast<QTextTable *>(frame);
+        if (!table) continue;
+        const auto first = table->cellAt(0, 0);
+        const auto fill = first.format().background();
+        if (fill.style() == Qt::NoBrush) continue;
+        const auto block = first.firstCursorPosition().block();
+        auto bounds = layout->frameBoundingRect(table);
+        // Qt positions a table at the first cell’s inner corner.
+        const auto inset = table->format().cellPadding() + table->format().border();
+        bounds.translate(-inset, -inset);
+        if (table->columns() > 1 || table->rows() > 1)
+            bounds.setHeight(layout->blockBoundingRect(block).height() + table->format().cellPadding() * 2);
+        QString type;
+        if (!block.begin().atEnd()) {
+            const auto names = block.begin().fragment().charFormat().anchorNames();
+            for (const auto &name : names)
+                if (name.startsWith("callout-")) type = name.mid(8);
+        }
+        result.append(QVariantMap{{"bounds", bounds}, {"color", fill.color()}, {"type", type},
+                                  {"position", block.position()}});
+    }
+    return result;
 }
 
 int MarkdownRenderer::anchorPosition(QObject *document, const QString &name) const {

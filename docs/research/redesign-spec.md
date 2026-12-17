@@ -499,7 +499,9 @@ line's height, and blank lines are what double the gaps (critique #2). What the 
 
 ### 8.2 Read mode and hover preview
 
-Use **md4c** (installed: `md4c 0.6.0`, has `md4c-html`) to render Markdown → HTML in C++, post-process wiki-links/embeds/callouts/tags into HTML, and show it in a read-only `TextEdit { textFormat: TextEdit.RichText }` styled with a generated stylesheet from the tokens. Qt's rich-text subset supports headings, lists, tables, images, hr and blockquote margins. Callout fills and code wells are approximated with table cells with a background colour (Qt RichText supports `bgcolor` on `td`). Math/Mermaid are inserted as `<img>` of the pre-rendered cache (§8.3). Same renderer for embeds and the hover preview. That gives exact parity with Live only approximately. Acceptable for v1, and the parity bar in §5.3 becomes the P1 goal (achieved by reusing the Live overlay pipeline on a read-only TextEdit).
+**W2-C decision, tested with Qt Quick 6.12.1 and md4c 0.6.0.** Read and page preview each use one read-only RichText `TextEdit` so selection and copy work across blocks. md4c-html supplies GFM, highlights and footnotes. The renderer escapes raw HTML, resolves notes against the index, limits transclusion to three levels and 32 embeds per render, and exposes a separate map of actions. Local images fit the column. Tables preserve borders, alignment and cell padding. Qt Quick paints a cell's background in text runs, leaving gaps in the padding, and ignores the individual task item's list-style override.
+
+The reader therefore keeps text and images in the document and uses small QML delegates for callout fills, rules and icons, code wells and table header fills. They follow the laid-out `QTextTable` frames, including when the column reflows. Task-only lists use linked checkbox marks in paragraphs. This avoids separate selection scopes per paragraph. The column, font and zoom come from Live. Rich text approximates inline chip padding, corners and spacing. Math and Mermaid remain wave 3 work (§8.3).
 
 ### 8.3 Math and Mermaid
 
