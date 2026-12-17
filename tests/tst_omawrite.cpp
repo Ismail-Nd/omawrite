@@ -2016,6 +2016,19 @@ private slots:
         QCOMPARE(preview->property("path").toString(), page);
         QTest::keyClick(notes.window, Qt::Key_Escape);
         QTRY_VERIFY(!preview->property("visible").toBool());
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        auto *field = findInWindow<QQuickItem *>(notes.window, "searchViewField");
+        QVERIFY(field);
+        QTRY_VERIFY(field->hasActiveFocus());
+        typeInto(notes.window, "today");
+        QQuickItem *hit = nullptr;
+        QTRY_VERIFY((hit = findInWindow<QQuickItem *>(notes.window, "searchMatch:Home.md:0")) && hit->width() > 0);
+        QTest::mouseMove(notes.window, hit->mapToScene(hit->boundingRect().center()).toPoint());
+        QTRY_VERIFY(preview->property("opened").toBool());
+        QCOMPARE(preview->property("path").toString(), page);
+        QCOMPARE(preview->property("position").toInt(), 15);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!preview->property("visible").toBool());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
