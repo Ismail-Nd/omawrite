@@ -37,6 +37,7 @@
 #include <QCryptographicHash>
 #include "noteslibrary.h"
 #include "vaultindex.h"
+#include "graphmodel.h"
 #include "searchquery.h"
 #include "translator.h"
 #include "markdownhighlighter.h"
@@ -1458,6 +1459,51 @@ private slots:
         QMetaObject::invokeMethod(editor,"undo");
         QCOMPARE(editor->property("text").toString(),QString("a note\nanother line"));
         backend.discardRecovery();
+    }
+
+    void filtersGraphAndUpdatesResolvedEdges() {
+        QTemporaryDir dir;
+        const auto a = dir.filePath("A.md"), b = dir.filePath("B.md"), c = dir.filePath("C.md");
+        writeFile(a, "# A\n[[B#Heading]] [again](B.md) [[#Local]] [[Unknown]]\n"
+                     "#trip/sea ![photo](sea.png) ![[sea.png]] [web](https://example.org)\n");
+        writeFile(b, "# B\n");
+        writeFile(c, "# C\n[[B]]\n");
+        writeFile(dir.filePath("D.md"), "# D\n");
+        writeFile(dir.filePath("sea.png"), "attachment");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        GraphModel model;
+        auto graph = model.update(index, {});
+        QCOMPARE(graph.nodes.size(), 4);
+        QCOMPARE(graph.edges.size(), 2);
+        QCOMPARE(graph.nodes.at(1).key, b);
+        QCOMPARE(graph.nodes.at(1).degree, 2);
+        QCOMPARE(model.update(index, {{"orphans", false}}).nodes.size(), 3);
+        QCOMPARE(model.update(index, {{"center", a}, {"depth", 1}}).nodes.size(), 2);
+        QCOMPARE(model.update(index, {{"center", a}, {"depth", 2}}).nodes.size(), 3);
+        QCOMPARE(model.update(index, {{"center", b}, {"depth", 1}}).nodes.size(), 3);
+        const QVariantList groups{QVariantMap{{"query", "tag:trip"}, {"color", QColor(Qt::red)}}};
+        graph = model.update(index, {{"tags", true}, {"attachments", true}, {"missing", true}, {"groups", groups}});
+        QCOMPARE(graph.nodes.size(), 7);
+        QCOMPARE(graph.edges.size(), 5);
+        QCOMPARE(graph.nodes.first().color, QColor(Qt::red));
+        QVERIFY(!graph.nodes.at(1).color.isValid());
+        QCOMPARE(model.update(index, {{"query", "tag:trip"}}).nodes.size(), 1);
+        QCOMPARE(model.update(index, {{"query", "file:A OR file:B"}}).edges.size(), 1);
+
+        graph = model.update(index, {});
+        writeFile(dir.filePath("Unknown.md"), "# Found\n");
+        index.update({dir.filePath("Unknown.md")});
+        graph = model.update(index, {});
+        QCOMPARE(graph.nodes.size(), 5);
+        QCOMPARE(graph.edges.size(), 3);
+        writeFile(c, "# Changed\n[[A]]\n");
+        index.update({c});
+        graph = model.update(index, {});
+        QCOMPARE(graph.nodes.at(1).degree, 1);
+        QCOMPARE(graph.nodes.at(2).title, "Changed");
+        QCOMPARE(graph.nodes.at(0).degree, 3);
     }
 
     // Drives the real window from the keyboard over a throwaway notes folder,

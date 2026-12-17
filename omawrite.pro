@@ -50,3 +50,5 @@ HEADERS += src/markdownrenderer.h
 SOURCES += src/markdownrenderer.cpp
 HEADERS += src/snapshots.h
 SOURCES += src/snapshots.cpp
+HEADERS += src/graphmodel.h
+SOURCES += src/graphmodel.cpp
