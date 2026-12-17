@@ -12,7 +12,7 @@ SearchQuery::SearchQuery(QString text, bool sensitive, bool useRegex)
         return;
     predicate = expression(sensitive);
     if (pos != input.size())
-        fail("Unexpected closing bracket");
+        fail(QObject::tr("Unexpected closing bracket"));
 }
 
 SearchQuery::Predicate SearchQuery::fail(const QString &message) {
@@ -49,7 +49,7 @@ SearchQuery::Predicate SearchQuery::expression(bool sensitive) {
             skipSpace();
         }
         if (terms.isEmpty())
-            return fail("Expected a search term");
+            return fail(QObject::tr("Expected a search term"));
         alternatives.append(terms);
     } while (eat("OR"));
 
@@ -70,7 +70,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
     ++depth;
     const auto pop = qScopeGuard([this] { --depth; });
     if (depth > 64)
-        return fail("Too many nested expressions");
+        return fail(QObject::tr("Too many nested expressions"));
     if (eat("-")) {
         const auto child = atom(sensitive);
         return [child](const Scope &scope, Hits &) {
@@ -81,7 +81,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
     if (eat("(")) {
         const auto child = expression(sensitive);
         if (!eat(")"))
-            return fail("Missing closing parenthesis");
+            return fail(QObject::tr("Missing closing parenthesis"));
         return child;
     }
     if (eat("[")) {
@@ -90,7 +90,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
             ++pos;
         const QString key = input.mid(start, pos - start).trimmed();
         if (key.isEmpty())
-            return fail("Expected a property name");
+            return fail(QObject::tr("Expected a property name"));
         Predicate test;
         bool empty = false;
         if (eat(":")) {
@@ -102,7 +102,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
             }
         }
         if (!eat("]"))
-            return fail("Missing closing bracket");
+            return fail(QObject::tr("Missing closing bracket"));
         return [key, test, empty](const Scope &scope, Hits &hits) {
             const auto *prop = scope.note.metadata.property(key);
             if (!prop)
@@ -137,7 +137,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
             term += input.at(pos++);
         }
         if (pos == input.size())
-            return fail("Missing closing quote or slash");
+            return fail(QObject::tr("Missing closing quote or slash"));
         ++pos;
     } else {
         const int start = pos;
@@ -146,7 +146,7 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
         term = input.mid(start, pos - start);
     }
     if (term.isEmpty())
-        return fail("Expected a search term");
+        return fail(QObject::tr("Expected a search term"));
     const bool pattern = delimited || (regex && !quoted);
     QRegularExpression re;
     if (pattern) {
