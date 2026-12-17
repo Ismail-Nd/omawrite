@@ -494,6 +494,20 @@ Popup {
             }
             SettingsRow {
                 ui: sheet.ui
+                visible: sheet.host !== null && sheet.host.focusDimming !== undefined
+                label: qsTr("Focus mode")
+                description: qsTr("Everything but the paragraph or sentence you're in fades in focus mode (Ctrl+Shift+Return).")
+                SettingsSegmented {
+                    objectName: "focusDimming"
+                    ui: sheet.ui
+                    value: sheet.host ? sheet.host.focusDimming : "paragraph"
+                    options: [{ value: "paragraph", label: qsTr("Paragraph") },
+                              { value: "sentence", label: qsTr("Sentence") }, { value: "off", label: qsTr("Off") }]
+                    onPicked: function(v) { sheet.host.focusDimming = v; }
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
                 label: qsTr("Show created and edited dates")
                 description: qsTr("A line under the note's title.")
                 SettingsSwitch {

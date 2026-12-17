@@ -6605,6 +6605,10 @@ private slots:
         QCOMPARE(qRound(narrow * 72.0 / 60), normal);
         clickItem(notes.window, sheetItem(sheet, "segment:0"));
         QTRY_VERIFY(pane->property("editorWidth").toInt() > normal);
+
+        // Focus mode's dimming (W2-G's window.focusDimming) is set here too.
+        clickItem(notes.window, sheetItem(sheet, "segment:sentence"));
+        QTRY_COMPARE(notes.window->property("focusDimming").toString(), QString("sentence"));
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

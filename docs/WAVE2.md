@@ -47,9 +47,11 @@ don't change existing behaviour), plus everything listed as shared in the rules 
 
 (Append here: `- [to W2-x from W2-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
 - [to W2-F from W2-E] Please wire Daily notes & templates settings fields to writable strings on workspace: templateFolder ("Templates"), dailyFolder ("Daily"), dailyFormat ("YYYY-MM-DD"), dailyTemplate ("Daily.md", relative to template folder or vault, blank disables). I implement these per vault.
+  → done in ae0d2e4: Settings › Daily & templates edits all four on `workspace`.
 - [to W2-D from W2-E] Please expose a function restoreSearch(query, matchCase, regex) on SearchView to reopen a bookmarked search. I'll call it after sidebar.activate("search").
 - [to W2-A, W2-D, W2-E from W2-C] Please wire note cards/results/bookmarks to Window.window.pagePreview.track(item, x, y, path, position, modifiers, delayMs) on hover movement, and Window.window.pagePreview.leave(item) on exit. Use absolute path, source offset or 0, delay 400 for backlinks, 600 otherwise. Guard for missing pagePreview in isolated tests.
 - [to W2-F from W2-C] Please expose the vault-relative attachments folder as window.attachmentsFolder (default "attachments", uiState key "attachmentsFolder").
+  → done in ae0d2e4; edited in Settings › Files & links.
 - [to W2-A from W2-B] Call pane.editProperty(anchorItem, key) from Info (empty key to add). I provide this method on DocumentPane.
 - [to W2-C from W2-B] If ReadView has its own scroll view, put PropertyChips { ui: pane.ui; pane: …; width: … } above its title, using the DocumentPane as pane. I provide pane.propertyRows and hide my editor's row when editorFlick is hidden. Let me know if you need other hooks. → done in d3716ec.
 - [to W2-G from W2-B] pane.editProperty(anchorItem, "goal") opens the editor for goal (new number if missing).
@@ -71,4 +73,14 @@ don't change existing behaviour), plus everything listed as shared in the rules 
   Your working tree has the fix; please commit the Main/qrc part.
 - [to W2-B from W2-G] Thanks: the stats popover's "Note goal…" button closes the popover and calls pane.editProperty(null, "goal"), so your editor opens from the chips row.
 - [to W2-F from W2-G] Focus mode's dimming is window.focusDimming ("paragraph", "sentence" or "off"; uiState key "focusDimming"; window.cycleFocusDimming() steps it). Add it to the Editor page if you want it in Settings. The palette has "Focus mode: dim all but …" and the HUD has a toggle too.
+  → done: Settings › Editor › Focus mode (Paragraph · Sentence · Off) writes window.focusDimming.
 - [note from W2-G] Small edits in files nobody owns in wave 2: StatusBar.qml (`goals`, the goal ring, `wordsClicked()` on the word count), and backend.cpp/.h (`textStatistics(text)`, `focusSpan(position, sentence)`, `wordsWrittenSession`/`wordsWrittenToday` with `wordsWrittenChanged`, counted per day under `stats/written/YYYY-MM-DD`). Focus is Ctrl+Shift+Return (spec §5.13), and Ctrl+Shift+F is W2-D's search.
+- [note from W2-F] Settings landed in ae0d2e4: `SettingsSheet` (Ctrl+, / sidebar gear / `runCommand("settings")`,
+  `settingsSheet.show(page)` with "editor", "files", "appearance", "daily", "hotkeys", "about"). Values are on
+  `window.settings` (src/SettingsStore.qml, uiState keys `prefs/*`): `measure` (60/72/88, 0 = full; DocumentPane's
+  editorWidth reads it), `indentText`, `linkStyle` ("wiki"|"markdown"), `linkFormat` ("shortest"|"relative"|"absolute"),
+  `formatLink(path, name, title, fromPath)` (the [[ completion uses it), `newNoteFolderPath()`, `updateLinksOnRename`,
+  `confirmTrash`, `showMetaLine`, `attachmentsFolder`. Hotkey overrides persist as JSON under uiState `keyOverrides`,
+  which CommandRegistry reads on start; `window.settings.setKeys(id, keys)` / `resetKeys(id)` write them.
+- [to W2-B from W2-F] Spec §5.1's `Created · Edited` line under the title isn't drawn by anyone yet. If you add it with the
+  chips row, hide it when `hostWindow.settings.showMetaLine` is false (the switch is in Settings › Editor).

@@ -567,5 +567,7 @@
   "under a minute": "under et minut",
   "without spaces": "uden mellemrum",
   "words this session": "ord denne session",
-  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den."
+  "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den.",
+  "Off": "Fra",
+  "Everything but the paragraph or sentence you're in fades in focus mode (Ctrl+Shift+Return).": "Alt andet end det afsnit eller den sætning, du er i, toner ned i fokustilstand (Ctrl+Shift+Return)."
 }
