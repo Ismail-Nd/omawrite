@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "atomicrename.h"
 #include "markdownhighlighter.h"
 #include "workspace.h"
 
@@ -377,6 +378,33 @@ bool validName(const QString &name) {
     return !name.isEmpty() && !name.startsWith('.') && !invalid.match(name).hasMatch();
 }
 
+// Validate each component before creating anything. A symlink in the middle
+// must not turn a relative UI path into a write outside the library.
+QString ensureFolder(const QString &root, const QString &folder, bool requireNew = false) {
+    if (directoryPath(root, "").isEmpty())
+        return {};
+    if (folder.isEmpty() || folder == "*" || folder == root)
+        return requireNew ? QString() : root;
+    if (QDir::isAbsolutePath(folder) && !NoteIndex::inside(root, folder))
+        return {};
+    const QString relative = QDir::isAbsolutePath(folder)
+        ? QDir(root).relativeFilePath(folder) : folder;
+    const auto parts = relative.split('/');
+    for (const QString &part : parts)
+        if (!validName(part))
+            return {};
+    QString current = root;
+    for (int i = 0; i < parts.size(); ++i) {
+        const QString next = QDir(current).filePath(parts.at(i));
+        if (!QDir(current).mkdir(parts.at(i)) && requireNew && i == parts.size() - 1)
+            return {};
+        if (directoryPath(root, next).isEmpty())
+            return {};
+        current = next;
+    }
+    return current;
+}
+
 QString noteTitle(QString title) {
     title = title.trimmed();
     if (title.endsWith(".md", Qt::CaseInsensitive))
@@ -404,14 +432,14 @@ struct ActionResult {
 ActionResult makeNote(const QString &root, const QString &folder, const QString &title,
                       QString source, bool daily) {
     const QString date = QDate::currentDate().toString(Qt::ISODate);
-    if (daily && !root.isEmpty()) {
-        const QString dailyPath = QDir(root).filePath("Daily");
-        if (!QFileInfo::exists(dailyPath))
-            QDir(root).mkdir("Daily");
-        const QString path = QDir(dailyPath).filePath(title + ".md");
+    const QString directory = validName(title) ? ensureFolder(root, folder) : QString();
+    if (directory.isEmpty())
+        return {{}, QObject::tr("Choose a notes folder and a valid name.")};
+    if (daily) {
+        const QString path = QDir(directory).filePath(title + ".md");
         if (validNote(root, path))
             return {path, {}};
-        for (const QString &dir : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        for (const QString &dir : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
             if (dir.compare("Templates", Qt::CaseInsensitive) != 0)
                 continue;
             const QDir templates(QDir(root).filePath(dir));
@@ -420,9 +448,6 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
                     source = templates.filePath(name);
         }
     }
-    const QString directory = directoryPath(root, folder);
-    if (directory.isEmpty() || !validName(title))
-        return {{}, QObject::tr("Choose a notes folder and a valid name.")};
     QString text = "# " + title + "\n\n";
     if (!source.isEmpty()) {
         QFile file(source);
@@ -444,7 +469,7 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
     for (int i = 1; ; ++i) {
         const QString name = title + (i == 1 ? QString() : QString(" %1").arg(i)) + ".md";
         const QString target = QDir(directory).filePath(name);
-        if (QFile::rename(staged, target))
+        if (renameWithoutReplacing(staged, target))
             return {target, {}};
         if (daily && validNote(root, target))
             return {target, {}};
@@ -490,11 +515,14 @@ void NotesLibrary::openDailyNote() {
 void NotesLibrary::createFolder(const QString &folder, const QString &name) {
     const QString directory = directoryPath(rootPath(), folder);
     const QString trimmed = name.trimmed();
-    if (directory.isEmpty() || !validName(trimmed) || !QDir(directory).mkdir(trimmed))
+    if (directory.isEmpty() || trimmed.isEmpty() || QDir::isAbsolutePath(trimmed))
+        return fail(tr("Could not create the folder."));
+    const QString created = ensureFolder(directory, trimmed, true);
+    if (created.isEmpty())
         return fail(tr("Could not create the folder."));
     m_dirs.insert(directory);
     schedule();
-    emit completed("createFolder", QDir(directory).filePath(trimmed));
+    emit completed("createFolder", created);
 }
 
 void NotesLibrary::rememberMove(const QString &from, const QString &to) {

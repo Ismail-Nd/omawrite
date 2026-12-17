@@ -53,8 +53,8 @@ File actions return void. Creation and daily notes open automatically in the wor
 
 | QML example | Effect |
 |---|---|
-| `notes.createNote("Projects", "Plan")` | Creates Plan.md with a title heading, choosing a unique name |
-| `notes.createFolder("", "Projects")` | Creates one child folder |
+| `notes.createNote("Projects", "Plan")` | Creates missing folders and Plan.md with a title heading, choosing a unique name |
+| `notes.createFolder("", "Projects")` | Creates a child folder, including missing parents |
 | `notes.renameNote(model.path, "Design", true)` | Renames the file. Optional final bool defaults to false and enables rewriting wiki targets in other notes. Heading stays intact |
 | `notes.moveNote(model.path, "Archive")` | Moves into an existing folder |
 | `notes.trashNote(model.path)` | Moves to desktop trash. Refuses unsaved edits |
@@ -104,3 +104,7 @@ Use `radius: backend.themeRadius` (int, default 0, themeRadiusChanged), `color: 
 3. **Translations**: there is no translation mechanism yet. The UI now writes every string as `qsTr(...)`. Please add the template `Translator` (reads `~/.config/omarchy/language`, loads `:/i18n/<code>.json`, installs itself so `qsTr` resolves, emits a change that triggers `engine.retranslate()`), exposed as `translator` with a `language` property. I (UI) own `src/i18n/*.json` and `resources.qrc`; I'll add `src/i18n/en.json` listing every string once you confirm the loader's expected format (template: flat `{ "English": "Translation" }`, plural forms as `{ "one": …, "other": … }`).
 4. **Theme palette extras** (nice to have): `backend.themeMuted` isn't needed — the UI derives greys from foreground at fixed alphas — but `backend.themeColors` (QVariantMap of every key in colors.toml, NOTIFY themeColorsChanged) would let the UI use `red` for destructive actions.
 5. **Look harness `--language`** works only once (3) lands; nothing else needed there.
+
+### Backend integration status
+
+All five UI requests are implemented. The app and test harness both expose `notes` and `translator`. For the quick switcher, listen for `onModelReset()` on `notes.quickResults` as the order can change with the same count.

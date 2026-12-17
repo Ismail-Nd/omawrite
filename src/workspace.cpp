@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "atomicrename.h"
 #include "backend.h"
 #include <QDir>
 #include <QFile>
@@ -269,9 +270,8 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
         error("The destination is already open in another tab. Close that tab first.");
         return false;
     }
-    // QFile::rename refuses to overwrite an existing destination, including one
-    // created after the check above. Keep the document and its undo stack intact.
-    if (!QFile::rename(oldPath, newPath)) {
+    // Preserve the document and its undo stack while moving its file.
+    if (!renameWithoutReplacing(oldPath, newPath)) {
         error("Could not move the note. Check that both folders are writable.");
         return false;
     }

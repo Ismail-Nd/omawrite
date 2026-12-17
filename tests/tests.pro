@@ -26,3 +26,4 @@ HEADERS += ../src/noteindex.h
 SOURCES += ../src/noteindex.cpp
 HEADERS += ../src/noteslibrary.h
 SOURCES += ../src/noteslibrary.cpp
+HEADERS += ../src/atomicrename.h
