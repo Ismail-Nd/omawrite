@@ -26,6 +26,9 @@ class Backend : public QObject {
     Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY wordCountChanged)
+    Q_PROPERTY(int characterCount READ characterCount NOTIFY statisticsChanged)
+    Q_PROPERTY(int readingMinutes READ readingMinutes NOTIFY wordCountChanged)
+    Q_PROPERTY(QVariantList outline READ outline NOTIFY statisticsChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
     Q_PROPERTY(QString themeBackground READ themeBackground NOTIFY themeColorsChanged)
@@ -50,6 +53,9 @@ public:
     bool modified() const { return m_modified; }
     QString status() const { return m_status; }
     int wordCount() const { return m_wordCount; }
+    int characterCount() const { return m_characterCount; }
+    int readingMinutes() const { return (m_wordCount + 199) / 200; }
+    QVariantList outline() const { return m_outline; }
     bool darkMode() const { return m_darkMode; }
     void setDarkMode(bool darkMode);
     // What the desktop asks for, times what the user asked for on top of it.
@@ -109,6 +115,7 @@ signals:
     void modifiedChanged();
     void statusChanged();
     void wordCountChanged();
+    void statisticsChanged();
     void darkModeChanged();
     void textScaleChanged();
     void themeColorsChanged();
@@ -132,7 +139,13 @@ private:
     void saveTo(const QUrl &url);
     QUrl suggestedSaveUrl() const;
     QString currentDocumentText() const;
-    void setWordCount(int words);
+    struct Statistics {
+        int words;
+        int characters;
+        QVariantList outline;
+    };
+    static Statistics statistics(const QString &text);
+    void setStatistics(const Statistics &stats);
     void refreshWordCount();
     void scheduleWordCount();
     void applyDocumentTypography();
@@ -171,7 +184,9 @@ private:
     QTimer m_wordCountTimer;
     // Counting a large document stalls typing, so counts run on a worker
     // thread. A load outdates the count in flight, and its result is dropped.
-    QFutureWatcher<int> m_wordCountWatcher;
+    int m_characterCount = 0;
+    QVariantList m_outline;
+    QFutureWatcher<Statistics> m_wordCountWatcher;
     bool m_wordCountStale = false;
     bool m_wordCountAgain = false;
     QTimer m_recoveryTimer;

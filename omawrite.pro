@@ -21,3 +21,5 @@ RESOURCES += src/resources.qrc
 
 HEADERS += src/workspace.h
 SOURCES += src/workspace.cpp
+HEADERS += src/markdownmetadata.h
+SOURCES += src/markdownmetadata.cpp

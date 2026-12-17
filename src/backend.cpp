@@ -38,6 +38,7 @@
 #include <iterator>
 
 #include "markdownhighlighter.h"
+#include "markdownmetadata.h"
 
 constexpr qreal typoraLineHeightPercent = 140;
 
@@ -157,9 +158,9 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     m_wordCountTimer.setSingleShot(true);
     m_wordCountTimer.setInterval(120);
     connect(&m_wordCountTimer, &QTimer::timeout, this, &Backend::refreshWordCount);
-    connect(&m_wordCountWatcher, &QFutureWatcher<int>::finished, this, [this] {
+    connect(&m_wordCountWatcher, &QFutureWatcher<Statistics>::finished, this, [this] {
         if (!m_wordCountStale)
-            setWordCount(m_wordCountWatcher.result());
+            setStatistics(m_wordCountWatcher.result());
         if (m_wordCountAgain) {
             m_wordCountAgain = false;
             refreshWordCount();
@@ -809,7 +810,7 @@ void Backend::loadDocumentText(const QString &text) {
     m_wordCountTimer.stop();
     m_wordCountStale = true;
     m_wordCountAgain = false;
-    setWordCount(countWords(text));
+    setStatistics(statistics(text));
 }
 
 void Backend::setFileUrl(const QUrl &url) {
@@ -845,9 +846,11 @@ void Backend::saveTo(const QUrl &url) {
 
     const QString targetName = QFileInfo(url.toLocalFile()).fileName();
     QSaveFile file(url.toLocalFile());
-    // Without a temporary file beside it, as in a folder only the file itself
-    // may be written in, write the file in place rather than fail.
-    file.setDirectWriteFallback(true);
+    // A shared standalone document may allow writing only the file. Library
+    // notes always require a temporary sibling and an atomic replacement.
+    const QString root = QSettings().value("workspace/folder").toUrl().toLocalFile();
+    const QString relative = QDir(root).relativeFilePath(QFileInfo(url.toLocalFile()).absoluteFilePath());
+    file.setDirectWriteFallback(root.isEmpty() || relative.startsWith("../"));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         setStatus(QStringLiteral("Could not save %1.").arg(targetName));
         emit saveFailed();
@@ -975,6 +978,7 @@ void Backend::writeRecovery() {
         return;
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return;
     const QJsonObject recovery{{QStringLiteral("fileUrl"), m_fileUrl.toString()},
@@ -1259,12 +1263,23 @@ QString Backend::suggestedFileName(const QString &text) {
     return name;
 }
 
-void Backend::setWordCount(int words) {
-    if (m_wordCount == words)
-        return;
+Backend::Statistics Backend::statistics(const QString &text) {
+    int characters = 0;
+    for (QChar c : text)
+        characters += !c.isLowSurrogate();
+    return {countWords(text), characters, MarkdownMetadata::parse(text, true).outline};
+}
 
-    m_wordCount = words;
-    emit wordCountChanged();
+void Backend::setStatistics(const Statistics &stats) {
+    if (m_wordCount != stats.words) {
+        m_wordCount = stats.words;
+        emit wordCountChanged();
+    }
+    if (m_characterCount != stats.characters || m_outline != stats.outline) {
+        m_characterCount = stats.characters;
+        m_outline = stats.outline;
+        emit statisticsChanged();
+    }
 }
 
 void Backend::refreshWordCount() {
@@ -1276,7 +1291,7 @@ void Backend::refreshWordCount() {
     // editorTextChanged keeps m_lastDocumentText current, and handing the
     // worker that shared copy saves reading the whole document out again.
     m_wordCountStale = false;
-    m_wordCountWatcher.setFuture(QtConcurrent::run(&Backend::countWords, m_lastDocumentText));
+    m_wordCountWatcher.setFuture(QtConcurrent::run(&Backend::statistics, m_lastDocumentText));
 }
 
 void Backend::scheduleWordCount() {

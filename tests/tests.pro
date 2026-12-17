@@ -18,3 +18,5 @@ QT += widgets printsupport quickcontrols2 quickdialogs2 dbus
 
 HEADERS += ../src/workspace.h
 SOURCES += ../src/workspace.cpp
+HEADERS += ../src/markdownmetadata.h
+SOURCES += ../src/markdownmetadata.cpp

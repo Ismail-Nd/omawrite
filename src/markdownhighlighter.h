@@ -56,6 +56,7 @@ public:
     // letter in the query matches only itself, though ş and ș, ţ and ț count
     // as one. Folding keeps one UTF-16 unit per unit, so offsets and lengths
     // are the text's own.
+    static QString searchFolded(const QString &text);
     static QList<int> findMatches(const QString &text, const QString &query);
 
 protected:

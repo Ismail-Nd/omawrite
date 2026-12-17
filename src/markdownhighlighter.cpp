@@ -282,9 +282,11 @@ QChar commaBelow(QChar c) {
     return c;
 }
 
+} // namespace
+
 // The text folded unit by unit through the table, then each surrogate pair
 // case-folded as the one letter it encodes, which stays a pair: 𐐀 becomes 𐐨.
-QString searchFolded(const QString &text) {
+QString MarkdownHighlighter::searchFolded(const QString &text) {
     const char16_t *fold = searchFoldTable();
     QString folded(text.size(), Qt::Uninitialized);
     const QChar *source = text.constData();
@@ -303,8 +305,6 @@ QString searchFolded(const QString &text) {
     }
     return folded;
 }
-
-} // namespace
 
 QList<int> MarkdownHighlighter::findMatches(const QString &text, const QString &query) {
     QList<int> matches;
