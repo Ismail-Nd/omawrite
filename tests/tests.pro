@@ -27,3 +27,6 @@ SOURCES += ../src/noteindex.cpp
 HEADERS += ../src/noteslibrary.h
 SOURCES += ../src/noteslibrary.cpp
 HEADERS += ../src/atomicrename.h
+
+# The window tests load qrc:/ icons and catalogs as the app does.
+RESOURCES += ../src/resources.qrc
