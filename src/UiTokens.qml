@@ -45,7 +45,7 @@ QtObject {
     readonly property color page: background
     readonly property color panel: Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, dark ? 0.025 : 0.035))
     readonly property color floating: Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, dark ? 0.06 : 0.0))
-    readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.25)
+    readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.12)
 
     // Corners follow the windows: rows and buttons never round past 4 px.
     readonly property int radiusSmall: Math.min(4, windowRadius)

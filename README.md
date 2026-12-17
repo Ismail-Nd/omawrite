@@ -1,14 +1,20 @@
 # Omawrite
 
-A Markdown notes workspace built with Qt Quick and C++, with tabs, a folder sidebar, and system dark/light mode.
+A calm Markdown notes app for Omarchy, built with Qt Quick and C++. Your notes stay ordinary `.md` files in a folder you choose.
 
-This local edition adds independent document tabs, a notes folder that can be switched anytime, subfolders and new-note creation, and a Markdown formatting toolbar. Your notes remain ordinary `.md` files. Pick **Choose notes folder…** in the sidebar to begin; this choice is remembered. Files outside that folder can still be opened in tabs.
+![Omawrite with the notes sidebar, a note, and the inspector](docs/screenshots/omawrite.png)
 
-Tabs retain their own cursor, scroll position, undo history, file watchers, draft recovery, and autosave behavior. Closing a modified tab asks before discarding changes. Use **+** beside NOTES to create a file, with relative names such as `Projects/meeting.md`. The folder button creates folders. Drag notes onto folders to move them; drop onto the notes folder name at the top to move them back to the top level. Conflicting names are rejected, and open tabs retain their edits and follow the moved file. Expand a folder to browse its notes; the filter applies to the visible tree. The toolbar provides bold, italic, headings, lists, checkboxes, inline code, and links.
+The window has three zones, all following the Omarchy theme (light or dark), its window rounding, and the desktop's text size and language, live:
 
-<img width="2948" height="3227" alt="screenshot-2026-06-23_15-24-08" src="https://github.com/user-attachments/assets/4e930c0d-edda-4046-b444-a59eff523329" />
-<img width="2948" height="3227" alt="screenshot-2026-06-23_15-23-23" src="https://github.com/user-attachments/assets/8ced7c26-961b-4ded-b263-84403001a951" />
+- **The notes sidebar** (`Ctrl+\` hides it): the notes folder's name, a search field that searches every note's text (`Ctrl+Shift+E`), then **Recent**, **Pinned**, the **Folders** tree and **Tags**, each folding under its heading. Picking a tag narrows the list to its notes. Drag a note onto a folder to move it, or onto the folder's name at the top to move it back to the top level. Right-click a note to pin, rename (links to it are updated) or move it to the trash. The calendar button opens today's note (`Ctrl+Shift+D`), from `Templates/Daily.md` when there is one.
+- **The editor**: open notes as thin tabs, a centered column of about 70 characters, Markdown styled as you type, and a thin status bar with where the note lives, its word count and reading time. A quiet formatting bar sits above the text.
+- **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, and words, characters, reading time and location.
 
+`Ctrl+P` is the quick switcher: type part of a note's name and press `Enter`, or create the note if it isn't there. `Ctrl+Shift+P` is the command palette, with every command and its shortcut. **Focus mode** (`Ctrl+Shift+F`, `Esc` to leave) hides everything but the text, and **typewriter scrolling** (from the palette) keeps the line you're writing in the middle of the window.
+
+Tabs keep their own cursor, scroll position, undo history, file watchers, draft recovery and autosave. Closing a modified tab asks before discarding changes. Files outside the notes folder can still be opened in tabs.
+
+![The quick switcher in a light theme](docs/screenshots/omawrite-light.png)
 
 ## Install
 
@@ -21,25 +27,34 @@ Install via the Omarchy Package Repository via the `omawrite` package. It's inst
 
 ## Shortcuts
 
-- `Ctrl+S` saves. Unsaved documents use the XDG desktop portal file picker.
-- `Ctrl+Shift+S` saves as.
-- `Ctrl+O` opens a Markdown file through the portal picker.
-- `Ctrl+P` opens the system print dialog.
-- `Ctrl+N` opens a new tab; `Ctrl+W` closes the current tab.
-- `Ctrl+Tab` and `Ctrl+Shift+Tab` move between tabs.
-- `Ctrl+Shift+N` opens a new window.
-- `Ctrl+Shift+O` chooses the notes folder; `Ctrl+\` toggles the sidebar.
-- `Ctrl+Z`, `Ctrl+Shift+Z`, and `Ctrl+Y` handle undo and redo.
-- `Super+F` toggles fullscreen. Qt maps this key as `Meta+F`.
-- `Ctrl+F` searches the document. Use `Enter` or `Ctrl+G` for the next match and `Shift+Enter` for the previous match.
-- `Ctrl+H` opens find and replace.
-- `Ctrl+B`, `Ctrl+I`, and `Ctrl+Shift+X` toggle bold, italic, and strikethrough Markdown. `Ctrl+K` inserts a link.
-- `Ctrl+=` and `Ctrl+-` change the text size, `Ctrl+0` returns to the default.
-  `Ctrl+scroll` does the same.
-- `Ctrl+Shift+C` copies the rendered document as HTML, with plain text as a fallback.
-- `Ctrl+?`, `Ctrl+/`, or `F1` shows the keyboard shortcut reference.
-- In the unsaved-changes dialog, `Alt+C`, `Alt+D`, and `Alt+S` choose Cancel,
-  Discard, and Save.
+| Keys | Action |
+|---|---|
+| `Ctrl+P` | Go to note (quick switcher) |
+| `Ctrl+Shift+P` | Command palette |
+| `Ctrl+Shift+E` | Search all notes |
+| `Ctrl+Shift+D` | Today's note |
+| `F2` | Rename note |
+| `Ctrl+\` | Show or hide the sidebar |
+| `Ctrl+Shift+I` | Show or hide the inspector |
+| `Ctrl+Shift+F` | Focus mode (`Esc` leaves) |
+| `Ctrl+N` / `Ctrl+W` | New tab / close tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save / save as (through the desktop portal) |
+| `Ctrl+O` | Open a Markdown file |
+| `Ctrl+Shift+O` | Choose the notes folder |
+| `Ctrl+Shift+N` | New window |
+| `Ctrl+Alt+P` | Print |
+| `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo |
+| `Ctrl+F` / `Ctrl+H` | Find / find and replace (`Enter` or `Ctrl+G` next, `Shift+Enter` previous) |
+| `Ctrl+B` / `Ctrl+I` / `Ctrl+Shift+X` | Bold / italic / strikethrough |
+| `Ctrl+K` | Insert a link |
+| `Ctrl+Shift+C` | Copy the rendered note as HTML |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0`, `Ctrl+scroll` | Text size |
+| `F11` or `Super+F` | Full screen |
+| `F1`, `Ctrl+?` or `Ctrl+/` | Keyboard shortcuts |
+| `Ctrl+Q` | Quit (asks about unsaved changes) |
+
+In the unsaved-changes dialog, `Alt` with the underlined letter chooses Cancel, Discard or Save.
 
 Once a document has been saved to a file, edits are auto-saved to that file a
 moment after you stop typing, so `Ctrl+S` is rarely needed. Untitled drafts are
@@ -49,7 +64,7 @@ watches open files and warns before an external change can replace local work;
 auto-save pauses until you reload, keep your version, or save. A recovered draft
 is never auto-saved over its file — save it to keep it.
 
-The font button in the footer picks the writing font from any installed text font,
+The font button in the status bar picks the writing font from any installed text font,
 and Omawrite remembers the choice. IBM Plex Mono is the default.
 
 Text follows the desktop text size — `omarchy display text size`, or GNOME's
@@ -57,6 +72,15 @@ Text follows the desktop text size — `omarchy display text size`, or GNOME's
 Omawrite at the size it is designed around; larger and smaller sizes scale from there.
 `Ctrl+=`, `Ctrl+-`, and `Ctrl+scroll` set your own size on top of that, from 50% to
 300% in browser-sized steps. It is remembered for the next window you open.
+
+## Translations
+
+Omawrite follows the language picked under Setup > Region > Language. Every
+string in the interface is listed in `src/i18n/en.json`; a translation is
+`src/i18n/<code>.json` with the same keys, and counted strings carry their
+plural forms (`{"one": "%Ln word", "other": "%Ln words"}`). After changing a
+string in the QML, run `scripts/i18n-extract.py` to bring `en.json` up to date
+(`--check` fails when it isn't), and add the new catalog to `src/resources.qrc`.
 
 ## Requirements
 
