@@ -49,6 +49,7 @@ struct NoteIndex {
     Rows properties(const QString &path) const;
     Rows tagTree() const { return tags; }
     Rows propertyKeys() const { return keys; }
+    static QString inferType(const MarkdownMetadata::Property &prop);
     QString propertyType(const QString &key) const;
     bool setPropertyType(const QString &key, const QString &type);
     QVariantMap graph() const;

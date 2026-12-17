@@ -258,8 +258,7 @@ QVariantMap IndexedNote::grouped(const QVariantList &matches, int count, bool pi
     return result;
 }
 
-namespace {
-QString inferType(const MarkdownMetadata::Property &prop) {
+QString NoteIndex::inferType(const MarkdownMetadata::Property &prop) {
     const QString key = prop.key.toCaseFolded();
     if (key == "tags" || key == "tag")
         return "tags";
@@ -279,6 +278,7 @@ QString inferType(const MarkdownMetadata::Property &prop) {
     return "text";
 }
 
+namespace {
 QString typesFile(const QString &root) {
     if (root.isEmpty())
         return {};
