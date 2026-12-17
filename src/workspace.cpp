@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include "atomicrename.h"
 #include "backend.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -144,7 +145,15 @@ void Workspace::setFolder(const QUrl &url) {
     m_expanded.clear();
     if (qEnvironmentVariableIsEmpty("OMAWRITE_NOTES_FOLDER"))
         QSettings().setValue("workspace/folder", m_folder);
+    m_settingsKey = "notes/" + QString::fromLatin1(
+        QCryptographicHash::hash(folderPath().toUtf8(), QCryptographicHash::Sha256).toHex()) + "/";
+    QSettings settings;
+    m_templateFolder = settings.value(m_settingsKey + "templateFolder", "Templates").toString();
+    m_dailyFolder = settings.value(m_settingsKey + "dailyFolder", "Daily").toString();
+    m_dailyFormat = settings.value(m_settingsKey + "dailyFormat", "YYYY-MM-DD").toString();
+    m_dailyTemplate = settings.value(m_settingsKey + "dailyTemplate", "Daily.md").toString();
     emit folderChanged();
+    emit templateSettingsChanged();
     refresh();
 }
 void Workspace::scan(const QString &path, int depth) {
@@ -307,4 +316,32 @@ bool Workspace::relocateFile(const QString &sourcePath, const QString &destinati
     error("");
     refresh();
     return true;
+}
+
+void Workspace::setTemplateSetting(QString &setting, const QString &key, QString value) {
+    value = value.trimmed();
+    while (value.endsWith('/'))
+        value.chop(1);
+    if (value == setting || folderPath().isEmpty())
+        return;
+    setting = value;
+    if (qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+        QSettings().setValue(m_settingsKey + key, value);
+    emit templateSettingsChanged();
+}
+
+void Workspace::setTemplateFolder(const QString &value) {
+    setTemplateSetting(m_templateFolder, "templateFolder", value);
+}
+
+void Workspace::setDailyFolder(const QString &value) {
+    setTemplateSetting(m_dailyFolder, "dailyFolder", value);
+}
+
+void Workspace::setDailyFormat(const QString &value) {
+    setTemplateSetting(m_dailyFormat, "dailyFormat", value);
+}
+
+void Workspace::setDailyTemplate(const QString &value) {
+    setTemplateSetting(m_dailyTemplate, "dailyTemplate", value);
 }

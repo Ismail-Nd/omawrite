@@ -15,6 +15,10 @@ class Workspace : public QAbstractListModel {
     Q_PROPERTY(QString folderPath READ folderPath NOTIFY folderChanged)
     Q_PROPERTY(QVariantList files READ files NOTIFY filesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString templateFolder READ templateFolder WRITE setTemplateFolder NOTIFY templateSettingsChanged)
+    Q_PROPERTY(QString dailyFolder READ dailyFolder WRITE setDailyFolder NOTIFY templateSettingsChanged)
+    Q_PROPERTY(QString dailyFormat READ dailyFormat WRITE setDailyFormat NOTIFY templateSettingsChanged)
+    Q_PROPERTY(QString dailyTemplate READ dailyTemplate WRITE setDailyTemplate NOTIFY templateSettingsChanged)
   public:
     explicit Workspace(Backend *initial);
     enum { DocumentRole = Qt::UserRole + 1, TitleRole, DirtyRole };
@@ -42,7 +46,16 @@ class Workspace : public QAbstractListModel {
     bool relocateFile(const QString &source, const QString &folder, const QString &name);
     int tabForPath(const QString &path) const;
     Backend *documentAt(int index) const { return m_tabs.at(index).document; }
+    QString templateFolder() const { return m_templateFolder; }
+    void setTemplateFolder(const QString &value);
+    QString dailyFolder() const { return m_dailyFolder; }
+    void setDailyFolder(const QString &value);
+    QString dailyFormat() const { return m_dailyFormat; }
+    void setDailyFormat(const QString &value);
+    QString dailyTemplate() const { return m_dailyTemplate; }
+    void setDailyTemplate(const QString &value);
   signals:
+    void templateSettingsChanged();
     void fileMoved(const QString &oldPath, const QString &newPath);
     void activeChanged();
     void folderChanged();
@@ -64,4 +77,10 @@ class Workspace : public QAbstractListModel {
     QSet<QString> m_expanded;
     QFileSystemWatcher m_watcher;
     QString m_status;
+    QString m_settingsKey;
+    void setTemplateSetting(QString &setting, const QString &key, QString value);
+    QString m_templateFolder = "Templates";
+    QString m_dailyFolder = "Daily";
+    QString m_dailyFormat = "YYYY-MM-DD";
+    QString m_dailyTemplate = "Daily.md";
 };
