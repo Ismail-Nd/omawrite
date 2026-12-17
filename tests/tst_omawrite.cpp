@@ -780,6 +780,18 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void danishCatalogTranslatesEveryString() {
+        // Danish ships complete: every string in en.json has its translation.
+        const QString folder = QFileInfo(QFINDTESTDATA("../src/i18n/en.json")).absolutePath();
+        const QJsonObject english = readCatalog(folder + "/en.json");
+        const QJsonObject danish = readCatalog(folder + "/da.json");
+        QStringList missing;
+        for (const QString &key : english.keys())
+            if (!danish.contains(key))
+                missing << key;
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
     void workspaceScreenshot() {
         if (qEnvironmentVariableIsEmpty("OMAWRITE_SCREENSHOT")) QSKIP("Optional visual review capture");
         QTemporaryDir directory;
