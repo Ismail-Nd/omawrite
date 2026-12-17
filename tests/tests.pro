@@ -34,3 +34,6 @@ HEADERS += ../src/searchquery.h
 SOURCES += ../src/searchquery.cpp
 HEADERS += ../src/vaultindex.h
 SOURCES += ../src/vaultindex.cpp
+
+HEADERS += ../src/blockdecorations.h
+SOURCES += ../src/blockdecorations.cpp

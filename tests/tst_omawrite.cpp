@@ -26,6 +26,7 @@
 #include "cli.h"
 
 #include "backend.h"
+#include "blockdecorations.h"
 #include "workspace.h"
 #include "noteslibrary.h"
 #include "vaultindex.h"
@@ -214,6 +215,7 @@ class OmawriteTest : public QObject {
 
 private slots:
     void initTestCase() {
+        qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
         QCoreApplication::setApplicationVersion(QStringLiteral("1.2.3-test"));
         QStandardPaths::setTestModeEnabled(true);
         QVERIFY(m_settingsDirectory.isValid());
@@ -1115,7 +1117,7 @@ private slots:
         // Ctrl+Shift+F hides the sidebar and status bar; Esc brings them back.
         auto *pane = qvariant_cast<QQuickItem *>(window->property("activePane"));
         QVERIFY(pane);
-        auto *statusBar = findInWindow<QQuickItem *>(pane, "statusBar");
+        auto *statusBar = findInWindow<QQuickItem *>(window, "statusBar");
         QVERIFY(statusBar);
         QVERIFY(sidebar->isVisible());
         QVERIFY(statusBar->isVisible());
@@ -1272,7 +1274,7 @@ private slots:
 
         typeInto(window, "/");
         QTRY_VERIFY(popover->property("opened").toBool());
-        QCOMPARE(rows().size(), 13);
+        QCOMPARE(rows().size(), 14);
         typeInto(window, "tab");
         QTRY_COMPARE(rows().value(0), QString("Table"));
         QTest::keyClick(window, Qt::Key_Return);
@@ -1377,6 +1379,220 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void switchesEditorModesWithoutTouchingTheSource() {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("Modes.md");
+        writeFile(path, "# Modes\n- [ ] Test\n> [!note] Info\n> Body\n"
+                        "| A | B |\n| --- | ---: |\n| 1 | 2 |\n"
+                        "```js\nconst foo = 1;\n```\n==mark== #tag\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        auto *editor = notes.editor();
+        QVERIFY(editor);
+        auto *pane = notes.pane();
+        auto *model = findInWindow<BlockDecorations *>(pane, "blockDecorations");
+        QVERIFY(model);
+        editor->setProperty("cursorPosition", 4);
+        const auto original = editor->property("text");
+        const auto *doc = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        QTRY_VERIFY(model->rowCount() >= 9);
+        const auto title = doc->firstBlock().layout()->formats().constLast().format;
+        QVERIFY(title.intProperty(QTextFormat::FontPixelSize) > doc->defaultFont().pixelSize());
+        QCOMPARE(pane->property("cursorLine").toInt(), 1);
+        QCOMPARE(pane->property("cursorColumn").toInt(), 5);
+        notes.window->setProperty("viewMode", "source");
+        QTRY_COMPARE(model->rowCount(), 0);
+        // Source is plain coloured Markdown: the heading's # shows and the
+        // heading keeps the body size.
+        QTRY_VERIFY(std::none_of(doc->firstBlock().layout()->formats().cbegin(),
+                                 doc->firstBlock().layout()->formats().cend(), [](const auto &range) {
+            return range.format.fontPointSize() == 1.0
+                || range.format.intProperty(QTextFormat::FontPixelSize) > 0;
+        }));
+        notes.window->setProperty("viewMode", "read");
+        QTRY_VERIFY(editor->property("readOnly").toBool());
+        QTest::keyClick(notes.window, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(editor->property("text"), original);
+        notes.window->setProperty("viewMode", "live");
+        QVERIFY(!editor->property("readOnly").toBool());
+        QVERIFY(QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 2), Q_ARG(int, 7)));
+        QTRY_COMPARE(pane->property("selectedWordCount").toInt(), 1);
+        auto *bar = findInWindow<QQuickItem *>(pane, "selectionToolbar");
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar->isVisible());
+        QCOMPARE(editor->property("text"), original);
+        QVERIFY(!workspaceOf(notes)->activeBackend()->modified());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Every item under root in the visual tree, Repeater delegates included.
+    static QList<QQuickItem *> itemsUnder(QQuickItem *root) {
+        QList<QQuickItem *> found;
+        for (QQuickItem *child : root->childItems())
+            found << child << itemsUnder(child);
+        return found;
+    }
+
+    // Every Live rendering path (title, headings, spacing, tasks, bullets, a
+    // callout, a quote, a table, code and a rule) is formatting and overlays
+    // only: the bytes survive, block spacing never adds an undo step, and the
+    // overlaid checkbox ticks its task.
+    void rendersBlocksWithoutTouchingTheBytes() {
+        QTemporaryDir directory;
+        const QByteArray original =
+            "# Title\n"
+            "\n"
+            "Intro with `code`, a [link](https://example.com), #tag and ==mark==.\n"
+            "\n"
+            "\n"
+            "## Tasks\n"
+            "\n"
+            "- [ ] open\n"
+            "- [x] done\n"
+            "- bullet\n"
+            "\n"
+            "> [!warning] Careful\n"
+            "> Body\n"
+            "\n"
+            "> plain quote\n"
+            "\n"
+            "| A | B |\n"
+            "| --- | ---: |\n"
+            "| 1 | 2 |\n"
+            "\n"
+            "```js\n"
+            "const x = 1;\n"
+            "```\n"
+            "\n"
+            "---\n"
+            "\n"
+            "End\n";
+        const QString path = directory.filePath("Blocks.md");
+        writeFile(path, original);
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        QQuickItem *editor = notes.editor();
+        QVERIFY(editor);
+        auto *model = findInWindow<BlockDecorations *>(notes.pane(), "blockDecorations");
+        QVERIFY(model);
+        QTextDocument *doc = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        const auto block = [doc](int number) { return doc->findBlockByNumber(number); };
+        const auto kinds = [model] {
+            QStringList found;
+            for (int i = 0; i < model->rowCount(); ++i)
+                found << model->data(model->index(i), Qt::UserRole + 1).toString();
+            return found;
+        };
+        editor->setProperty("cursorPosition", doc->characterCount() - 1);
+
+        // Overlays for each kind of block, and the callout's type and title.
+        QTRY_VERIFY(kinds().contains("callout"));
+        for (const char *kind : {"task", "bullet", "quote", "table", "well", "language", "rule"})
+            QVERIFY2(kinds().contains(kind), kind);
+        for (int i = 0; i < model->rowCount(); ++i) {
+            if (model->data(model->index(i), Qt::UserRole + 1).toString() != "callout")
+                continue;
+            const QVariantMap detail = model->data(model->index(i), Qt::UserRole + 4).toMap();
+            QCOMPARE(detail.value("type").toString(), QString("warning"));
+            QCOMPARE(detail.value("title").toString(), QString("Careful"));
+        }
+
+        // The title outsizes an H2, which outsizes the body.
+        const auto sizeOf = [&](int number) {
+            return block(number).layout()->formats().constLast().format.intProperty(QTextFormat::FontPixelSize);
+        };
+        const int body = QFontInfo(doc->defaultFont()).pixelSize();
+        QTRY_VERIFY(sizeOf(0) > sizeOf(5));
+        QVERIFY(sizeOf(5) > body);
+
+        // Spacing is block margins: a blank line closes to the paragraph gap,
+        // a second one nearly vanishes, and a heading gets room above.
+        QTRY_VERIFY(block(1).blockFormat().topMargin() < 0);
+        QVERIFY(block(4).blockFormat().topMargin() < block(3).blockFormat().topMargin());
+        QVERIFY(block(5).blockFormat().topMargin() > 0);
+        QCOMPARE(doc->availableUndoSteps(), 0);
+
+        // The checkbox over "- [ ] open" ticks it, and one undo takes it back.
+        QQuickItem *box = nullptr;
+        const auto boxes = itemsUnder(notes.pane());
+        for (QQuickItem *candidate : boxes)
+            if (candidate->objectName() != "taskCheckbox") continue;
+            else if (!box || candidate->mapToScene({}).y() < box->mapToScene({}).y())
+                box = candidate;
+        QVERIFY(box);
+        const QPointF centre = box->mapToScene(QPointF(box->width() / 2, box->height() / 2));
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QTRY_VERIFY(editor->property("text").toString().contains("- [x] open"));
+        QMetaObject::invokeMethod(editor, "undo");
+        QTRY_VERIFY(editor->property("text").toString().contains("- [ ] open"));
+
+        // Typing a heading gives it heading spacing in the same undo step.
+        const int endLine = doc->characterCount() - 1 - 4;
+        const auto last = [&] { return doc->findBlock(endLine); };
+        editor->setProperty("cursorPosition", endLine);
+        typeInto(notes.window, "## ");
+        QTRY_COMPARE(last().text(), QString("## End"));
+        QTRY_VERIFY(last().blockFormat().topMargin() > 0);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(last().text(), QString("End"));
+        QTRY_COMPARE(last().blockFormat().topMargin(), 0.0);
+        QVERIFY(doc->availableRedoSteps() > 0);
+        // Redo brings the heading and its spacing back in one press.
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(last().text(), QString("## End"));
+        QTRY_VERIFY(last().blockFormat().topMargin() > 0);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(last().text(), QString("End"));
+
+        // Source drops the spacing and the overlays; Live brings them back.
+        notes.window->setProperty("viewMode", "source");
+        QTRY_COMPARE(block(1).blockFormat().topMargin(), 0.0);
+        QTRY_COMPARE(model->rowCount(), 0);
+        notes.window->setProperty("viewMode", "live");
+        QTRY_VERIFY(block(1).blockFormat().topMargin() < 0);
+
+        // Walk the caret through every block, then save: the same bytes.
+        for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+            editor->setProperty("cursorPosition", b.position());
+            editor->setProperty("cursorPosition", b.position() + b.length() - 1);
+        }
+        QTest::keyClick(notes.window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(readFile(path), original);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // The selection toolbar shows over a settled selection and its B makes
+    // the selection bold.
+    void selectionToolbarMakesTheSelectionBold() {
+        QTemporaryDir directory;
+        const QString path = directory.filePath("Bold.md");
+        writeFile(path, "Make this bold\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        QQuickItem *editor = notes.editor();
+        QVERIFY(editor);
+        QVERIFY(QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 10), Q_ARG(int, 14)));
+        auto *bar = findInWindow<QQuickItem *>(notes.pane(), "selectionToolbar");
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible());
+        QQuickItem *bold = nullptr;
+        const auto buttons = itemsUnder(bar);
+        for (QQuickItem *button : buttons)
+            if (button->property("iconName").toString() == "bold")
+                bold = button;
+        QVERIFY(bold);
+        const QPointF centre = bold->mapToScene(QPointF(bold->width() / 2, bold->height() / 2));
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QTRY_COMPARE(editor->property("text").toString(), QString("Make this **bold**\n"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     // Live preview hides markers by formatting alone: whatever the caret
     // shows or hides, the saved file keeps every byte it had.
     void keepsTheFileBytesThroughLivePreview() {
@@ -1421,7 +1637,7 @@ private slots:
         editor->setProperty("cursorPosition", 1);
         QTRY_COMPARE(hiddenIn(0), 4);
         editor->setProperty("cursorPosition", 18);
-        QTRY_COMPARE(hiddenIn(0), 0);
+        QTRY_COMPARE(hiddenIn(0), 2); // The heading prefix hangs in the gutter.
 
         // Walk the caret over every line, then save.
         for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
@@ -2452,7 +2668,7 @@ private slots:
         QMetaObject::invokeMethod(dialog, "close");
     }
 
-    void togglesTheFontPickerFromItsButton() {
+    void opensTheFontPickerFromItsCommand() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
 
@@ -2466,15 +2682,11 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        auto *button = findInWindow<QQuickItem *>(&*window, QStringLiteral("fontButton"));
         QObject *picker = findInWindow<QObject *>(&*window, QStringLiteral("fontPicker"));
-        QVERIFY(button && picker);
-
-        const QPoint center = button->mapToScene(
-            QPointF(button->width() / 2, button->height() / 2)).toPoint();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY(picker);
+        QVERIFY(QMetaObject::invokeMethod(window, "runCommand", Q_ARG(QVariant, QStringLiteral("font"))));
         QTRY_VERIFY(picker->property("opened").toBool());
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+        QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!picker->property("visible").toBool());
     }
 
@@ -3651,7 +3863,7 @@ private slots:
         QCOMPARE(step(QStringLiteral("😀\nb"), 3, -1), 2);
     }
 
-    void savesAndOpensFromFooterButtons() {
+    void savesAndOpensFromNoteCommands() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
 
@@ -3665,19 +3877,12 @@ private slots:
 
         QVERIFY(findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor")));
         QVERIFY(!findInWindow<QObject *>(&*window, QStringLiteral("renderedPreview")));
-        QVERIFY(!findInWindow<QObject *>(&*window, QStringLiteral("modeToggle")));
-
-        QObject *saveButton = findInWindow<QObject *>(&*window, QStringLiteral("saveButton"));
-        QObject *openButton = findInWindow<QObject *>(&*window, QStringLiteral("openButton"));
-        QVERIFY(saveButton);
-        QVERIFY(openButton);
-
         QSignalSpy saveDialogSpy(&backend, &Backend::saveDialogRequested);
-        QVERIFY(QMetaObject::invokeMethod(saveButton, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(window.data(), "runCommand", Q_ARG(QVariant, QStringLiteral("save"))));
         QCOMPARE(saveDialogSpy.count(), 1);
 
         QSignalSpy openDialogSpy(&backend, &Backend::openDialogRequested);
-        QVERIFY(QMetaObject::invokeMethod(openButton, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(window.data(), "runCommand", Q_ARG(QVariant, QStringLiteral("open"))));
         QCOMPARE(openDialogSpy.count(), 1);
     }
 
@@ -4217,16 +4422,16 @@ private slots:
 
         QObject *editor = findInWindow<QObject *>(&*window, QStringLiteral("sourceEditor"));
         QVERIFY(editor);
-        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 20);
+        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 14);
 
         // `omarchy display text size 16` sets the GNOME factor to 16/12.
         backend.setDesktopTextScale(16.0 / 12.0);
-        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 27);
-        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 27);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 19);
+        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 19);
 
         backend.setDesktopTextScale(9.0 / 12.0);
-        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 15);
-        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 15);
+        QCOMPARE(findInWindow<QObject *>(&*window, "documentPane")->property("editorFontPixelSize").toInt(), 11);
+        QCOMPARE(editor->property("font").value<QFont>().pixelSize(), 11);
     }
 
     void stepsTextSizeOnTopOfTheDesktopScale() {

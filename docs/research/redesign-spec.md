@@ -477,6 +477,26 @@ The source text must stay the document (undo, IME, search, autosave all depend o
 - (a) Apply real block formats (top/bottom margins) with `QTextCursor::setBlockFormat`. It's clean layout-wise, but every call lands in the undo stack, and there is no public API to make a format-only change non-undoable without clearing the stack. Only viable if a spike shows `QTextDocument::setUndoRedoEnabled(false)` around the change and re-enabling keeps the existing history (it does **not** in current Qt: disabling clears the stack). So (a) is likely a dead end.
 - (b) **The tall-glyph trick** (recommended): the highlighter gives one hidden character of the block (e.g. the `!` of `![[…]]`, or the line's first character for paragraph spacing) a `fontPointSize` large enough to produce the needed line height, with transparent colour. No document mutation, no undo entries, works with the existing reveal-on-caret logic. Paragraph gaps then come from a top-of-block spacer glyph height. It's the recommended path. Verify with IME and caret height (the caret will be as tall as the line: clamp it by drawing our own caret overlay, `cursorDelegate`).
 
+**Decision (W1-C spike, 2026-12-17): (a), block formats folded into the edit — not (b).** The tall glyph can't do
+the job that matters most: an empty block has no character to format, so `QSyntaxHighlighter` can't change a blank
+line's height, and blank lines are what double the gaps (critique #2). What the spike showed:
+- `mergeBlockFormat` inside `QTextCursor::joinPreviousEditBlock()` after an edit made in an edit block (Return,
+  paste, the `/` menu, `replaceRange`, task toggles) joins that undo command: one undo takes text and margins back
+  together, redo restores both, and `isModified`/the saved bytes don't move. Backend already folds its 140 % line
+  height in the same way.
+- A typed character is a plain command, not an edit block, so the format change after it stays a step of its own
+  that changes no text. `DocumentPane.undoEdit()/redoEdit()` (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, taken before
+  TextEdit's own handling) pass over such steps, so one press is still one edit.
+- At load the undo stack is empty, so the pass runs with undo off (nothing to lose). After an undo it stands back
+  whenever there is redo history (the spacing came back with the text, and a new command would drop the redo).
+- Qt collapses margins (gap = max(upper bottom, lower top)) and accepts negatives. `BlockDecorations` gives every
+  block bottom = −line, top = 0, so nothing moves by default; a blank line gets top = −(line − 0.85 B) (it closes to
+  the paragraph gap), a second blank −(line − 0.2 B) (a run collapses), a heading gets §6.2's space above minus the
+  gap a blank line already gives, a rule 0.8 B each side, a quote/callout a 1 B left indent. Source mode sets every
+  margin back to 0. Margins come from the text alone, never from the caret; caret reveals stay char formats.
+- Measured in the spike: a 19 px blank line between paragraphs became 9 px; undo/redo round-trips text + formats.
+
+
 ### 8.2 Read mode and hover preview
 
 Use **md4c** (installed: `md4c 0.6.0`, has `md4c-html`) to render Markdown → HTML in C++, post-process wiki-links/embeds/callouts/tags into HTML, and show it in a read-only `TextEdit { textFormat: TextEdit.RichText }` styled with a generated stylesheet from the tokens. Qt's rich-text subset supports headings, lists, tables, images, hr and blockquote margins. Callout fills and code wells are approximated with table cells with a background colour (Qt RichText supports `bgcolor` on `td`). Math/Mermaid are inserted as `<img>` of the pre-rendered cache (§8.3). Same renderer for embeds and the hover preview. That gives exact parity with Live only approximately. Acceptable for v1, and the parity bar in §5.3 becomes the P1 goal (achieved by reusing the Live overlay pipeline on a read-only TextEdit).

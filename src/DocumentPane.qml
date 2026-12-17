@@ -1,4 +1,5 @@
 import QtQuick
+import Omawrite.Editor 1.0
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs as Dialogs
@@ -14,7 +15,18 @@ Item {
     property var workspace
     required property var ui
     property int tabIndex: 0
-    // Focus mode hides the formatting bar and the status bar, leaving the text.
+    property alias textEdit: editor
+    readonly property string viewMode: hostWindow.viewMode
+    readonly property int cursorLine: decorations.location.y
+    readonly property int cursorColumn: decorations.location.x
+    readonly property int selectedWordCount: editor.selectionStart === editor.selectionEnd ? 0 : decorations.words(editor.selectedText)
+    property bool saveFailed: false
+    onViewModeChanged: {
+        if (viewMode === "read") {
+            closePopover();
+            replaceOpen = false;
+        }
+    }
     property bool chromeHidden: false
     // Typewriter scrolling keeps the caret's line at the middle of the view.
     property bool typewriter: false
@@ -64,15 +76,14 @@ Item {
     // the app at the sizes it was designed around, times the user's own
     // text size set with Ctrl+= / Ctrl+- / Ctrl+wheel.
     readonly property real textScale: backend.textScale
-    readonly property int editorFontPixelSize: scaledSize(20)
-    readonly property int footerHeight: chromeHidden ? scaledSize(8) : ui.statusHeight
-    readonly property int toolbarHeight: chromeHidden ? 0 : scaledSize(34)
-    // Never wider than the Flickable's viewport, whatever the floor asks for:
-    // a tiling compositor can resize the window below its minimum width.
+    readonly property int editorFontPixelSize: scaledSize(
+        typeof serifFamily === "string" && backend.editorFont === serifFamily ? 17 :
+        typeof sansFamily === "string" && backend.editorFont === sansFamily ? 15 : 14)
+    readonly property int footerHeight: 0
+    readonly property int toolbarHeight: 0
     readonly property int editorWidth: Math.min(
-        Math.round(writerFontMetrics.averageCharacterWidth * 68),
-        Math.max(360, width - Math.round(writerFontMetrics.averageCharacterWidth * 20)),
-        Math.max(0, width - 48))
+        Math.round(writerFontMetrics.averageCharacterWidth * 72),
+        Math.max(0, width - Math.min(width / 4, scaledSize(96))))
     property bool closeConfirmed: false
     property bool searchOpen: false
     property bool searchUpdating: false
@@ -173,7 +184,7 @@ Item {
     // so opening the bar searches again for what the field holds.
     function openSearch(withReplace) {
         searchOpen = true;
-        if (withReplace)
+        if (withReplace && !editor.readOnly)
             replaceOpen = true;
         searchField.forceActiveFocus();
         searchField.selectAll();
@@ -211,34 +222,34 @@ Item {
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+H"
         onActivated: win.openSearch(true)
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+B"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("**")
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+I"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("*")
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+Shift+X"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("~~")
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+K"
         context: Qt.WindowShortcut
         onActivated: editor.insertLink()
@@ -307,17 +318,17 @@ Item {
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequence: "Ctrl+Z"
         context: Qt.WindowShortcut
-        onActivated: editor.undo()
+        onActivated: win.undoEdit()
     }
 
     Shortcut {
-        enabled: win.visible
+        enabled: win.visible && !editor.readOnly
         sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]
         context: Qt.WindowShortcut
-        onActivated: editor.redo()
+        onActivated: win.redoEdit()
     }
 
     Shortcut {
@@ -345,6 +356,7 @@ Item {
         }
 
         function onSaveSucceeded() {
+            win.saveFailed = false;
             // Only a save the writer chose in the prompt carries out the
             // pending close or open, never an auto-save that lands meanwhile.
             const confirmed = win.awaitingPendingSave;
@@ -354,6 +366,7 @@ Item {
         }
 
         function onSaveFailed() {
+            win.saveFailed = true;
             // A failed save leaves the document as it was, so the close or
             // open it was for is off; a later save must not carry it out.
             win.awaitingPendingSave = false;
@@ -439,6 +452,7 @@ Item {
 
     ShortcutsDialog {
         id: shortcutsDialog
+        registryCommands: win.hostWindow.commands
         scrimColor: win.ui.scrim
         surfaceColor: win.ui.floating
         outlineColor: win.ui.outline
@@ -451,53 +465,68 @@ Item {
         containerHeight: win.height
     }
 
-    // Formatting, quiet until the pointer comes near: icons at 0.3 that rise
-    // to the usual 0.55 while the bar is hovered.
-    Row {
-        id: formatting
-        z: 2
-        spacing: win.scaledSize(2)
-        visible: !win.chromeHidden
-        anchors.top: parent.top
-        anchors.topMargin: win.scaledSize(4)
-        anchors.horizontalCenter: parent.horizontalCenter
-        opacity: formattingHover.hovered ? 1 : 0.6
-        HoverHandler { id: formattingHover }
-        Repeater {
-            model: [
-                { icon: "bold", label: qsTr("Bold · Ctrl+B") },
-                { icon: "italic", label: qsTr("Italic · Ctrl+I") },
-                { icon: "heading1", label: qsTr("Heading 1") },
-                { icon: "heading2", label: qsTr("Heading 2") },
-                { icon: "list", label: qsTr("Bullet list") },
-                { icon: "task", label: qsTr("Task list") },
-                { icon: "code", label: qsTr("Inline code") },
-                { icon: "link", label: qsTr("Link · Ctrl+K") }
-            ]
-            delegate: OutlineIconButton {
-                required property var modelData
-                iconName: modelData.icon
-                iconColor: win.textColor
-                tooltip: modelData.label
-                radius: win.ui.radiusSmall
-                iconSize: win.ui.iconSize
-                implicitWidth: win.ui.iconButton
-                implicitHeight: win.ui.iconButton
-                onClicked: {
-                    if (modelData.icon === "bold") editor.wrapSelection("**");
-                    else if (modelData.icon === "italic") editor.wrapSelection("*");
-                    else if (modelData.icon === "code") editor.wrapSelection("`");
-                    else if (modelData.icon === "link") editor.insertLink();
-                    else win.prefixLines(modelData.icon === "heading1" ? "# " : modelData.icon === "heading2" ? "## " : modelData.icon === "list" ? "- " : "- [ ] ");
-                    editor.forceActiveFocus();
-                }
+    // Callout types (redesign spec §7.3): the theme's palette colour and an icon.
+    function paletteColor(index, fallback) {
+        const colors = backend.themeColors || {};
+        const value = colors["color" + index];
+        return value ? value : fallback;
+    }
+    function calloutLook(type) {
+        const blue = paletteColor(4, ui.accent), cyan = paletteColor(6, "#22d3ee"),
+              green = paletteColor(2, "#4ade80"), yellow = paletteColor(3, "#facc15"),
+              red = paletteColor(1, "#ff453a"), magenta = paletteColor(5, "#b18cf2");
+        const table = {
+            note: [blue, "edit"], abstract: [cyan, "callout-clipboard"], summary: [cyan, "callout-clipboard"],
+            tldr: [cyan, "callout-clipboard"], info: [blue, "callout-info"], todo: [blue, "callout-check"],
+            tip: [cyan, "callout-flame"], hint: [cyan, "callout-flame"], important: [cyan, "callout-flame"],
+            success: [green, "callout-check"], check: [green, "callout-check"], done: [green, "callout-check"],
+            question: [yellow, "help"], help: [yellow, "help"], faq: [yellow, "help"],
+            warning: [yellow, "callout-alert"], caution: [yellow, "callout-alert"], attention: [yellow, "callout-alert"],
+            failure: [red, "callout-fail"], fail: [red, "callout-fail"], missing: [red, "callout-fail"],
+            danger: [red, "callout-zap"], error: [red, "callout-zap"], bug: [red, "callout-bug"],
+            example: [magenta, "list"], quote: [ui.muted, "quote"], cite: [ui.muted, "quote"]
+        };
+        const look = table[type] || [blue, "edit"];
+        return { color: look[0], icon: look[1] };
+    }
+
+    // Block spacing rides along with the edit that needed it, but after a
+    // typed character Qt keeps it as an undo step of its own that changes no
+    // text. Undo and redo pass over such steps, so one press is one edit.
+    function undoEdit() {
+        let before = editor.getText(0, editor.length);
+        editor.undo();
+        while (editor.canUndo && editor.getText(0, editor.length) === before)
+            editor.undo();
+    }
+    function redoEdit() {
+        editor.redo();
+        // The spacing that followed this edit comes back with it.
+        while (editor.canRedo) {
+            const before = editor.getText(0, editor.length);
+            editor.redo();
+            if (editor.getText(0, editor.length) !== before) {
+                editor.undo();
+                break;
             }
         }
     }
+
+    function insertBlock(id) {
+        if (editor.readOnly) return false;
+        const item = slashItems.find(row => row.id === id);
+        if (!item) return false;
+        editor.forceActiveFocus();
+        if (item.line && editor.selectionStart !== editor.selectionEnd) prefixLines(item.line);
+        else insertSlashItem(item, editor.selectionStart, editor.selectionEnd);
+        return true;
+    }
+
     function prefixLines(prefix) {
         const text = editor.getText(0, editor.length);
         const start = editor.selectionStart === 0 ? 0 : text.lastIndexOf("\n", editor.selectionStart - 1) + 1;
-        let end = text.indexOf("\n", editor.selectionEnd);
+        const last = editor.selectionEnd > editor.selectionStart ? editor.selectionEnd - 1 : editor.selectionEnd;
+        let end = text.indexOf("\n", last);
         if (end < 0) end = text.length;
         const replacement = text.substring(start, end).split("\n").map(function(line) { return prefix + line; }).join("\n");
         editor.replaceText(start, end, replacement);
@@ -512,22 +541,32 @@ Item {
     property string popoverQuery: ""
 
     readonly property var slashItems: [
-        { id: "h1", title: qsTr("Heading 1"), detail: "#", icon: "heading1", keys: "h1 heading title", line: "# " },
-        { id: "h2", title: qsTr("Heading 2"), detail: "##", icon: "heading2", keys: "h2 heading", line: "## " },
-        { id: "h3", title: qsTr("Heading 3"), detail: "###", icon: "heading3", keys: "h3 heading", line: "### " },
-        { id: "task", title: qsTr("Task list"), detail: "- [ ]", icon: "task", keys: "todo checkbox task", line: "- [ ] " },
-        { id: "bullet", title: qsTr("Bullet list"), detail: "-", icon: "list", keys: "bullet list unordered", line: "- " },
-        { id: "numbered", title: qsTr("Numbered list"), detail: "1.", icon: "list-numbered", keys: "numbered ordered list", line: "1. " },
-        { id: "quote", title: qsTr("Quote"), detail: ">", icon: "quote", keys: "quote blockquote", line: "> " },
-        { id: "code", title: qsTr("Code block"), detail: "```", icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
-        { id: "table", title: qsTr("Table"), detail: "3 × 3", icon: "table", keys: "table grid",
+        { id: "h1", group: qsTr("Basic"), title: qsTr("Heading 1"), detail: qsTr("Big section heading"), icon: "heading1", keys: "h1 heading title", line: "# " },
+        { id: "h2", group: qsTr("Basic"), title: qsTr("Heading 2"), detail: qsTr("Medium section heading"), icon: "heading2", keys: "h2 heading", line: "## " },
+        { id: "h3", group: qsTr("Basic"), title: qsTr("Heading 3"), detail: qsTr("Small section heading"), icon: "heading3", keys: "h3 heading", line: "### " },
+        { id: "quote", group: qsTr("Basic"), title: qsTr("Quote"), detail: qsTr("Set a passage apart"), icon: "quote", keys: "quote blockquote", line: "> " },
+        { id: "callout", group: qsTr("Basic"), title: qsTr("Callout"), detail: qsTr("A note that stands out"), icon: "callout-info", keys: "callout admonition note warning tip",
+          block: "> [!note]\n> ", caret: 12 },
+        { id: "divider", group: qsTr("Basic"), title: qsTr("Divider"), detail: qsTr("A line across the page"), icon: "divider", keys: "divider rule horizontal line hr", block: "---\n" },
+        { id: "task", group: qsTr("Lists"), title: qsTr("Task list"), detail: qsTr("Things to tick off"), icon: "task", keys: "todo checkbox task", line: "- [ ] " },
+        { id: "bullet", group: qsTr("Lists"), title: qsTr("Bullet list"), detail: qsTr("A simple list"), icon: "list", keys: "bullet list unordered", line: "- " },
+        { id: "numbered", group: qsTr("Lists"), title: qsTr("Numbered list"), detail: qsTr("A list in order"), icon: "list-numbered", keys: "numbered ordered list", line: "1. " },
+        { id: "link", group: qsTr("Media"), title: qsTr("Link"), detail: qsTr("To a web page"), icon: "link", keys: "link url", inline: "link" },
+        { id: "image", group: qsTr("Media"), title: qsTr("Image"), detail: qsTr("A picture from a file"), icon: "image", keys: "image picture", inline: "image" },
+        { id: "code", group: qsTr("Advanced"), title: qsTr("Code block"), detail: qsTr("Code, kept as written"), icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
+        { id: "table", group: qsTr("Advanced"), title: qsTr("Table"), detail: qsTr("Rows and columns"), icon: "table", keys: "table grid",
           block: "| " + qsTr("Column") + " | " + qsTr("Column") + " | " + qsTr("Column") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
           select: [2, 2 + qsTr("Column").length] },
-        { id: "divider", title: qsTr("Divider"), detail: "---", icon: "divider", keys: "divider rule horizontal line hr", block: "---\n" },
-        { id: "link", title: qsTr("Link"), detail: "[ ]( )", icon: "link", keys: "link url", inline: "link" },
-        { id: "image", title: qsTr("Image"), detail: "![ ]( )", icon: "image", keys: "image picture", inline: "image" },
-        { id: "date", title: qsTr("Date and time"), detail: "", icon: "calendar", keys: "date time now today", inline: "date" }
+        { id: "date", group: qsTr("Advanced"), title: qsTr("Date and time"), detail: qsTr("Now, as text"), icon: "calendar", keys: "date time now today", inline: "date" }
     ]
+    // The Markdown a / row writes, for the popover's preview pane.
+    function slashPreview(item) {
+        if (item.line !== undefined) return item.line + "…";
+        if (item.block !== undefined) return item.block;
+        if (item.inline === "link") return "[" + qsTr("link text") + "](https://)";
+        if (item.inline === "image") return "![" + qsTr("description") + "](image.png)";
+        return Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm");
+    }
 
     // Letters in order, earlier and adjacent ones scoring higher, as the
     // quick switcher ranks; -1 when the letters aren't there.
@@ -602,20 +641,42 @@ Item {
                 .filter(function(r) { return r.score >= 0; });
             if (q !== "") rows.sort(function(a, b) { return b.score - a.score; });
             showPopoverRows(rows.map(function(r) {
-                return { title: r.item.title, detail: r.item.detail, icon: r.item.icon, item: r.item };
+                return { title: r.item.title, detail: r.item.detail, icon: r.item.icon, item: r.item,
+                         group: q === "" ? r.item.group : "", preview: slashPreview(r.item) };
             }));
         }
     }
 
     function rebuildWikiRows() {
         if (popoverKind !== "wiki") return;
-        const q = popoverQuery.split("#")[0].split("|")[0].trim();
+        const q = popoverQuery.split(/[#^|]/)[0].trim();
         let rows = [];
+        if (popoverQuery.includes("|")) {
+            // An alias is free text. Never replace it with a note suggestion.
+            showPopoverRows([]);
+            return;
+        }
+        const anchor = popoverQuery.match(/(#?\^|#)(.*)$/);
+        if (anchor && library && typeof vault !== "undefined") {
+            const block = anchor[1].endsWith("^");
+            const destinations = block ? vault.blocksOf(q || "#", library.currentPath)
+                                       : vault.headingsOf(q || "#", library.currentPath);
+            for (const item of destinations) {
+                const label = block ? item.id : item.title;
+                if (fuzzyScore(label, anchor[2]) < 0) continue;
+                rows.push({ title: label, detail: block ? item.text : q, icon: "hash",
+                            name: q + anchor[1] + label });
+                if (rows.length === 20) break;
+            }
+            showPopoverRows(rows);
+            return;
+        }
         if (library) {
             const results = library.quickResults;
             for (let i = 0; i < results.count && rows.length < 20; ++i) {
                 const r = results.get(i);
-                rows.push({ title: r.title, detail: r.folder, icon: "file", name: r.title });
+                const name = typeof vault !== "undefined" && r.path ? vault.linkTextFor(r.path, library.currentPath) : "";
+                rows.push({ title: r.title, detail: r.folder, icon: "file", name: name || r.title });
             }
         }
         if (q !== "" && !rows.some(function(r) { return r.title.toLowerCase() === q.toLowerCase(); }))
@@ -697,6 +758,13 @@ Item {
     // making one that isn't there yet.
     function openWikiLink(target) {
         if (!library || target === "") return false;
+        if (/[#^]/.test(target) && typeof vault !== "undefined") {
+            const result = vault.resolveAnchor(target, library.currentPath);
+            if (result.url && result.position >= 0) {
+                hostWindow.openAt(result.url, result.position);
+                return true;
+            }
+        }
         const path = library.resolveWikiLink(target);
         if (path !== "") library.openNote(path);
         else createLinkDialog.ask(target);
@@ -708,7 +776,7 @@ Item {
         const target = backend.wikiLinkAt(editor.cursorPosition);
         if (target !== "") return openWikiLink(target);
         const caret = editor.cursorPosition;
-        if (backend.toggleTask(caret, false)) {
+        if (!editor.readOnly && backend.toggleTask(caret, false)) {
             editor.cursorPosition = caret;
             return true;
         }
@@ -751,18 +819,12 @@ Item {
             id: editorFlick
             objectName: "editorScroll"
             anchors.fill: parent
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
-            // Inset the scrolling area by the formatting bar above and the
-            // status bar below, so scrolled text never runs under either.
-            anchors.topMargin: win.toolbarHeight + win.scaledSize(6)
-            anchors.bottomMargin: win.footerHeight
             clip: true
             contentWidth: width
             // Typewriter scrolling needs room to bring the last line up to the
             // middle, so the page runs on by half the view below the text.
             contentHeight: Math.max(height, editor.y + editor.implicitHeight
-                                    + (win.typewriter ? Math.round(height / 2) : 220))
+                                    + Math.round(height / 2))
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
@@ -983,13 +1045,242 @@ Item {
                     scrollTo(Math.max(0, cursorTop - margin));
             }
 
+            // The block model uses the editor's native text layout in content
+            // coordinates. Keep backgrounds behind the text and controls above.
+            BlockDecorations {
+                id: decorations
+                objectName: "blockDecorations"
+                caret: editor.cursorPosition
+                mode: win.viewMode
+                viewport: Qt.rect(0, editorFlick.contentY - editor.y, editor.width, editorFlick.height)
+            }
+            Repeater {
+                model: decorations
+                delegate: Loader {
+                    id: decoration
+                    required property string kind
+                    required property rect bounds
+                    required property int offset
+                    required property var detail
+                    x: editor.x + bounds.x
+                    y: editor.y + bounds.y
+                    width: editor.width
+                    height: bounds.height
+                    z: kind === "task" || kind === "language" || kind === "table" || kind === "callout" || kind === "bullet" ? 1 : -1
+                    sourceComponent: kind === "task" ? taskBox : kind === "language" ? languageLabel
+                        : kind === "heading" ? headingMarker : kind === "quote" ? quoteBar
+                        : kind === "callout" ? calloutHeader : kind === "bullet" ? bulletDot
+                        : kind === "well" ? codeWell : kind === "table" ? tableRow : ruleBar
+
+                    Component {
+                        id: bulletDot
+                        Item {
+                            Rectangle {
+                                x: decoration.bounds.width / 2 - width / 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(4, Math.round(win.editorFontPixelSize * 0.32))
+                                height: width
+                                radius: width / 2
+                                color: win.ui.icon
+                            }
+                        }
+                    }
+                    Component {
+                        id: calloutHeader
+                        Item {
+                            readonly property var look: win.calloutLook(decoration.detail.type)
+                            OutlineIcon {
+                                id: calloutIcon
+                                x: win.editorFontPixelSize
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.round(win.editorFontPixelSize * 1.0)
+                                height: width
+                                name: parent.look.icon
+                                color: parent.look.color
+                            }
+                            Text {
+                                objectName: "calloutTitle"
+                                anchors.left: calloutIcon.right
+                                anchors.leftMargin: Math.round(win.editorFontPixelSize * 0.45)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: decoration.detail.title
+                                textFormat: Text.PlainText
+                                color: parent.look.color
+                                font.family: editor.font.family
+                                font.pixelSize: Math.round(win.editorFontPixelSize * 0.93)
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+
+                    Component {
+                        id: taskBox
+                        Item {
+                            Rectangle {
+                                objectName: "taskCheckbox"
+                                width: win.editorFontPixelSize
+                                height: width
+                                y: Math.round((parent.height - height) / 2)
+                                radius: win.ui.radiusThumb
+                                color: decoration.detail ? win.ui.accent : win.pageColor
+                                border.color: decoration.detail ? win.ui.accent : win.ui.icon
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: decoration.detail ? "✓" : ""
+                                    color: win.ui.accentForeground
+                                    font.pixelSize: win.editorFontPixelSize
+                                    font.bold: true
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !editor.readOnly
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.toggleTask(decoration.offset, true)
+                                }
+                            }
+                        }
+                    }
+                    Component {
+                        id: codeWell
+                        Item {
+                            Rectangle {
+                                x: -win.ui.gap12
+                                width: parent.width + win.ui.gap24
+                                height: parent.height
+                                color: win.darkMode ? Qt.rgba(0, 0, 0, 0.20) : Qt.rgba(0, 0, 0, 0.04)
+                            }
+                        }
+                    }
+                    Component {
+                        id: languageLabel
+                        Item {
+                            HoverHandler { id: codeHover }
+                            Row {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: win.ui.gap4
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, editor.width * 0.45)
+                                    text: decoration.detail
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: win.ui.muted
+                                    font.family: win.ui.uiFont
+                                    font.pixelSize: win.ui.caption
+                                }
+                                OutlineIconButton {
+                                    visible: codeHover.hovered || hovered
+                                    iconName: "copy"
+                                    iconColor: win.ui.text
+                                    iconSize: win.ui.smallIconSize
+                                    implicitWidth: win.scaledSize(20)
+                                    implicitHeight: implicitWidth
+                                    tooltip: qsTr("Copy code")
+                                    onClicked: decorations.copyCode(decoration.offset)
+                                }
+                            }
+                        }
+                    }
+                    Component {
+                        id: headingMarker
+                        Item {
+                            Text {
+                                anchors.right: parent.left
+                                anchors.rightMargin: win.ui.gap6
+                                text: decoration.detail
+                                color: win.ui.faint
+                                font.family: editor.font.family
+                                font.pixelSize: Math.min(win.editorFontPixelSize, Math.max(8, (editor.x - 6) / (text.length * 0.65)))
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+                    Component {
+                        id: quoteBar
+                        Item {
+                            readonly property color tint: win.calloutLook(decoration.detail).color
+                            Rectangle {
+                                x: -win.ui.gap12
+                                width: parent.width + win.ui.gap24
+                                height: parent.height
+                                color: decoration.detail ? win.ui.withAlpha(parent.tint, win.darkMode ? 0.08 : 0.10) : "transparent"
+                                Rectangle {
+                                    width: win.ui.gap2
+                                    height: parent.height
+                                    color: decoration.detail ? parent.parent.tint : win.ui.pressed
+                                }
+                            }
+                        }
+                    }
+                    Component {
+                        id: ruleBar
+                        Item {
+                            Rectangle { width: parent.width; height: 1; color: win.ui.outline; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                    }
+                    Component {
+                        id: tableRow
+                        Rectangle {
+                            // Keep the actual source selectable and searchable.
+                            visible: !win.searchOpen && editor.selectionStart === editor.selectionEnd
+                            color: win.pageColor
+                            Rectangle {
+                                anchors.fill: parent
+                                color: decoration.detail.header ? win.ui.chip : "transparent"
+                                border.color: win.ui.outline
+                                border.width: 1
+                            }
+                            Row {
+                                anchors.fill: parent
+                                visible: !decoration.detail.rule
+                                Repeater {
+                                    model: decoration.detail.values
+                                    delegate: Item {
+                                        required property string modelData
+                                        required property int index
+                                        width: parent.width / decoration.detail.values.length
+                                        height: parent.height
+                                        Rectangle { width: 1; height: parent.height; color: win.ui.outline }
+                                        Text {
+                                            anchors.fill: parent
+                                            anchors.margins: win.ui.gap2
+                                            anchors.leftMargin: win.ui.gap8
+                                            anchors.rightMargin: win.ui.gap8
+                                            text: modelData
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: win.textColor
+                                            verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: decoration.detail.alignment[index].endsWith(":")
+                                                ? Text.AlignRight : Text.AlignLeft
+                                            font.family: editor.font.family
+                                            font.weight: decoration.detail.header ? Font.DemiBold : Font.Normal
+                                            font.pixelSize: Math.round(win.editorFontPixelSize * 0.93)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SelectionToolbar {
+                id: selectionBar
+                ui: win.ui
+                pane: win
+                viewport: editorFlick
+                editor: win.textEdit
+            }
+
             TextEdit {
                 id: editor
                 objectName: "sourceEditor"
                 x: Math.round((editorFlick.width - width) / 2)
-                // The resting position counts from the window's top edge, so
-                // take back the top inset the Flickable already adds.
-                y: Math.max(0, Math.max(42, Math.round(win.height * 0.05)) - win.footerHeight)
+                y: win.scaledSize(48)
+                readOnly: win.viewMode === "read"
                 width: win.editorWidth
                 height: Math.max(editorFlick.height - y - 96, implicitHeight + 20)
                 text: ""
@@ -1012,18 +1303,21 @@ Item {
                 renderType: Screen.devicePixelRatio % 1 === 0 ? TextEdit.NativeRendering : TextEdit.QtRendering
                 cursorDelegate: Rectangle {
                     width: 1
-                    color: win.textColor
+                    color: editor.readOnly ? "transparent" : win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
                 onCursorPositionChanged: {
                     backend.setCaretPosition(cursorPosition);
                     if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
                 }
-                onFontChanged: backend.documentFontChanged()
+                onFontChanged: {
+                    backend.documentFontChanged();
+                    decorations.scheduleSpacing();
+                }
 
                 // One edit command, so a single undo takes the change back.
                 function replaceText(start, end, replacement) {
-                    backend.replaceRange(start, end, replacement);
+                    if (!readOnly) backend.replaceRange(start, end, replacement);
                 }
 
                 function replaceSelectionWith(replacement) {
@@ -1279,11 +1573,31 @@ Item {
                 // While the popover is open its keys reach it, ahead of the
                 // window's Esc that leaves focus mode.
                 Keys.onShortcutOverride: function(event) {
+                    if (selectionBar.visible && event.key === Qt.Key_Escape) event.accepted = true;
                     if (popover.opened && [Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return,
                                            Qt.Key_Enter, Qt.Key_Tab].indexOf(event.key) >= 0)
                         event.accepted = true;
                 }
                 Keys.onPressed: function(event) {
+                    if (selectionBar.visible && event.key === Qt.Key_Escape) {
+                        selectionBar.settled = false;
+                        event.accepted = true;
+                        return;
+                    }
+                    if (readOnly) return;
+                    // TextEdit would undo on its own, one Qt step at a time.
+                    if (event.matches(StandardKey.Undo)) {
+                        win.undoEdit();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.matches(StandardKey.Redo)
+                            || (event.key === Qt.Key_Z && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier))
+                            || (event.key === Qt.Key_Y && event.modifiers === Qt.ControlModifier)) {
+                        win.redoEdit();
+                        event.accepted = true;
+                        return;
+                    }
                     if (popover.opened && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                         if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                             popover.move(event.key === Qt.Key_Up ? -1 : 1);
@@ -1423,7 +1737,7 @@ Item {
                 // Ctrl+click follows a [[link]] or a web link.
                 TapHandler {
                     acceptedButtons: Qt.LeftButton
-                    acceptedModifiers: Qt.ControlModifier
+                    acceptedModifiers: editor.readOnly ? Qt.NoModifier : Qt.ControlModifier
                     onTapped: function(eventPoint) {
                         const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
                         const target = backend.wikiLinkAt(position);
@@ -1437,10 +1751,11 @@ Item {
                     }
                 }
 
-                // A click on a task's box ticks it.
+                // In source and on the caret line the raw task syntax remains clickable.
                 TapHandler {
                     acceptedButtons: Qt.LeftButton
                     acceptedModifiers: Qt.NoModifier
+                    enabled: !editor.readOnly
                     onTapped: function(eventPoint) {
                         const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
                         backend.toggleTask(position, true);
@@ -1451,6 +1766,8 @@ Item {
                     id: popover
                     objectName: "editorPopover"
                     ui: win.ui
+                    wide: win.hostWindow && win.hostWindow.width >= 1100
+                    acceptHint: win.popoverKind === "wiki" ? qsTr("Link") : qsTr("Insert")
                     onPicked: function(index) { win.acceptPopover(index); }
                     onClosed: if (win.popoverKind !== "" && rows.length > 0) win.closePopover()
                 }
@@ -1474,136 +1791,23 @@ Item {
 
                 Component.onCompleted: {
                     backend.attachDocument(textDocument);
+                    decorations.attach(textDocument);
                     if (win.visible) forceActiveFocus();
                     workspace.documentReady(win.tabIndex);
                 }
             }
         }
 
-        // The status bar: a 26 px strip under a hairline. Save, open and the
-        // font on the left with what just happened; the counts on the right.
-        Rectangle {
-            id: statusBar
-            objectName: "statusBar"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: win.ui.statusHeight
-            visible: !win.chromeHidden
-            color: win.pageColor
-            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: win.ui.hairline }
-
-            Row {
-                id: footerStatus
-                anchors.left: parent.left
-                anchors.leftMargin: win.scaledSize(12)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: win.scaledSize(12)
-
-                FooterIconButton {
-                    objectName: "saveButton"
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconName: "save"
-                    iconColor: win.mutedColor
-                    tooltip: qsTr("Save · Ctrl+S")
-                    onClicked: backend.save()
-                }
-
-                FooterIconButton {
-                    objectName: "openButton"
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconName: "open"
-                    iconColor: win.mutedColor
-                    tooltip: qsTr("Open · Ctrl+O")
-                    onClicked: backend.openDialog()
-                }
-
-                FooterIconButton {
-                    id: fontButton
-                    objectName: "fontButton"
-                    anchors.verticalCenter: parent.verticalCenter
-                    iconName: "font"
-                    iconColor: win.mutedColor
-                    tooltip: qsTr("Font")
-                    onClicked: fontPicker.opened ? fontPicker.close() : fontPicker.open()
-                }
-
-                // Where the note lives in the notes folder, folder › note.
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    readonly property string relative: {
-                        const url = backend.fileUrl.toString();
-                        const folder = win.workspace && win.workspace.folder.toString() !== "" ? win.workspace.folder.toString() + "/" : "";
-                        if (url === "") return "";
-                        const inside = folder !== "" && url.indexOf(folder) === 0;
-                        return decodeURIComponent(inside ? url.slice(folder.length) : url.slice(url.lastIndexOf("/") + 1));
-                    }
-                    visible: relative !== ""
-                    text: relative.replace(/\.(md|markdown)$/i, "").split("/").join("  ›  ")
-                    color: win.ui.text
-                    opacity: 0.8
-                    font.family: win.ui.uiFont
-                    font.pixelSize: win.ui.caption
-                    elide: Text.ElideLeft
-                    width: Math.min(implicitWidth, statusBar.width * 0.35)
-                    textFormat: Text.PlainText
-                }
-
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: (backend.fileUrl.toString() !== "" ? "·  " : "") + backend.status
-                    color: win.ui.muted
-                    font.family: win.ui.uiFont
-                    font.pixelSize: win.ui.caption
-                    visible: backend.status !== ""
-                    elide: Text.ElideRight
-                    width: Math.min(implicitWidth, Math.max(0, statusBar.width - footerCounts.width - win.scaledSize(140)))
-                    textFormat: Text.PlainText
-                }
-            }
-
-            Label {
-                id: footerCounts
-                objectName: "wordCountLabel"
-                anchors.right: parent.right
-                anchors.rightMargin: win.scaledSize(12)
-                anchors.verticalCenter: parent.verticalCenter
-                readonly property int minutes: backend.readingMinutes !== undefined
-                    ? backend.readingMinutes : Math.ceil(backend.wordCount / 200)
-                text: (win.typewriter ? qsTr("Typewriter") + "  ·  " : "")
-                    + qsTr("%Ln words", "", backend.wordCount)
-                    + (backend.wordCount > 0 ? "  ·  " + qsTr("%Ln min read", "", Math.max(1, minutes)) : "")
-                color: win.ui.muted
-                font.family: win.ui.uiFont
-                font.pixelSize: win.ui.caption
-            }
-        }
-
-        // In focus mode the count stays, faint, where the status bar was.
-        Label {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: win.scaledSize(12)
-            anchors.bottomMargin: win.scaledSize(8)
-            visible: win.chromeHidden
-            text: qsTr("%Ln words", "", backend.wordCount)
-            color: win.ui.disabled
-            font.family: win.ui.uiFont
-            font.pixelSize: win.ui.caption
-        }
-
         FontPicker {
             id: fontPicker
-        surfaceColor: win.ui.floating
-        outlineColor: win.ui.outline
-        cornerRadius: win.ui.radiusCard
             objectName: "fontPicker"
-            // Parented to its button, so a press on the button is not a press
-            // outside that closes it only for the click to open it again.
-            parent: fontButton
-            x: -8
-            y: -height - 10
-            width: win.scaledSize(320)
+            surfaceColor: win.ui.floating
+            outlineColor: win.ui.outline
+            cornerRadius: win.ui.radiusCard
+            parent: win
+            x: Math.round((win.width - width) / 2)
+            y: Math.round((win.height - height) / 2)
+            width: Math.min(win.width, win.scaledSize(320))
             maximumHeight: Math.min(win.scaledSize(440), win.height - 80)
             fonts: backend.availableFonts
             currentFont: backend.editorFont

@@ -4,6 +4,8 @@
 #include <QColor>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QTextBlock>
 #include <QTextDocument>
 
@@ -37,6 +39,13 @@ void MarkdownHighlighter::setTheme(bool darkMode, const QString &background,
 // The hidden marker spacing is measured from the document's default font, so
 // it has to be remeasured whenever the editor switches typeface.
 void MarkdownHighlighter::refreshFont() {
+    rebuildFormats();
+    rehighlightAll();
+}
+
+void MarkdownHighlighter::setViewMode(const QString &mode) {
+    if (mode == m_mode) return;
+    m_mode = mode;
     rebuildFormats();
     rehighlightAll();
 }
@@ -127,7 +136,7 @@ void MarkdownHighlighter::refreshWikiLinks() {
 }
 
 bool MarkdownHighlighter::caretInCurrentBlock() const {
-    return !m_caret.isNull() && m_caret.block() == currentBlock();
+    return m_mode != "read" && !m_caret.isNull() && m_caret.block() == currentBlock();
 }
 
 void MarkdownHighlighter::rebuildFormats() {
@@ -139,7 +148,18 @@ void MarkdownHighlighter::rebuildFormats() {
         : (m_darkMode ? QColor(QStringLiteral("#eeeeee")) : QColor(QStringLiteral("#222324")));
     const QColor link = !m_customAccent.isEmpty() ? QColor(m_customAccent)
         : (m_darkMode ? QColor(QStringLiteral("#5584aa")) : QColor(QStringLiteral("#2077b2")));
-    const QColor quote = marker;
+    QColor quote = text;
+    quote.setAlphaF(0.80);
+    const int base = QFontInfo(document()->defaultFont()).pixelSize();
+    m_tagFormat = QTextCharFormat();
+    QColor tag = link;
+    tag.setAlphaF(0.15);
+    m_tagFormat.setBackground(tag);
+    m_tagFormat.setForeground(link);
+    m_tagFormat.setFontWeight(QFont::Medium);
+    m_tagFormat.setProperty(QTextFormat::FontPixelSize, qRound(base * 0.9));
+    m_highlightFormat = QTextCharFormat();
+    m_highlightFormat.setBackground(QColor(246, 193, 51, m_darkMode ? 65 : 90));
 
     m_markerFormat = QTextCharFormat();
     m_markerFormat.setForeground(marker);
@@ -149,7 +169,7 @@ void MarkdownHighlighter::rebuildFormats() {
     // font metrics engine on some platforms. Instead, use a normal font size and
     // cancel out its advance width with negative absolute letter-spacing.
     m_hiddenMarkerFormat = QTextCharFormat();
-    m_hiddenMarkerFormat.setForeground(background);
+    m_hiddenMarkerFormat.setForeground(!rendered() ? background : QColor(Qt::transparent));
     m_hiddenMarkerFormat.setFontPointSize(1.0);
 
     QFont hiddenFont = document() ? document()->defaultFont() : QFont();
@@ -158,6 +178,10 @@ void MarkdownHighlighter::rebuildFormats() {
 
     m_hiddenMarkerFormat.setFontLetterSpacingType(QFont::AbsoluteSpacing);
     m_hiddenMarkerFormat.setFontLetterSpacing(-charWidth);
+
+    // Source mode is plain Markdown: every marker stays in view.
+    if (m_mode == QLatin1String("source"))
+        m_hiddenMarkerFormat = m_markerFormat;
 
     m_headingFormat = QTextCharFormat();
     m_headingFormat.setForeground(text);
@@ -171,6 +195,10 @@ void MarkdownHighlighter::rebuildFormats() {
 
     m_codeFormat = QTextCharFormat();
     m_codeFormat.setForeground(text);
+    if (rendered()) {
+        m_codeFormat.setFontFamilies(QFontDatabase::systemFont(QFontDatabase::FixedFont).families());
+        m_codeFormat.setProperty(QTextFormat::FontPixelSize, qRound(base * 0.9));
+    }
     if (!m_customCodeBackground.isEmpty())
         m_codeFormat.setBackground(QColor(m_customCodeBackground));
 
@@ -180,7 +208,7 @@ void MarkdownHighlighter::rebuildFormats() {
 
     m_quoteFormat = QTextCharFormat();
     m_quoteFormat.setForeground(quote);
-    m_quoteFormat.setFontItalic(true);
+    m_quoteFormat.setFontItalic(!rendered());
 
     m_linkFormat = QTextCharFormat();
     m_linkFormat.setForeground(link);
@@ -199,7 +227,8 @@ void MarkdownHighlighter::rebuildFormats() {
     m_taskBoxFormat.setForeground(link);
 
     m_taskDoneFormat = QTextCharFormat();
-    m_taskDoneFormat.setForeground(marker);
+    quote.setAlphaF(0.65);
+    m_taskDoneFormat.setForeground(quote);
     m_taskDoneFormat.setFontStrikeOut(true);
 
     m_searchFormat = QTextCharFormat();
@@ -220,7 +249,14 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
         const bool closing = closesFence(text, fence / 2 + 3,
                                          fence % 2 ? QLatin1Char('~') : QLatin1Char('`'));
         setCurrentBlockState(closing ? Prose : previous);
-        setFormat(0, text.length(), closing ? m_fenceFormat : m_codeFormat);
+        {
+            auto format = closing ? m_fenceFormat : m_codeFormat;
+            if (rendered()) {
+                format.clearBackground();
+                if (closing && !caretInCurrentBlock()) format.setForeground(Qt::transparent);
+            }
+            setFormat(0, text.length(), format);
+        }
         highlightSearch(text);
         return;
     }
@@ -229,7 +265,14 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
     if (opening > 0) {
         const bool tildes = text.trimmed().startsWith(QLatin1Char('~'));
         setCurrentBlockState(InsideFence + (opening - 3) * 2 + (tildes ? 1 : 0));
-        setFormat(0, text.length(), m_fenceFormat);
+        {
+            auto format = m_fenceFormat;
+            if (rendered()) {
+                format.clearBackground();
+                if (!caretInCurrentBlock()) format.setForeground(Qt::transparent);
+            }
+            setFormat(0, text.length(), format);
+        }
         highlightSearch(text);
         return;
     }
@@ -239,7 +282,8 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
         highlightMarkers(text);
         if (text.contains(QLatin1Char('`')) || text.contains(QLatin1Char('*'))
             || text.contains(QLatin1Char('_')) || text.contains(QLatin1Char('['))
-            || text.contains(QLatin1Char('~'))) {
+            || text.contains(QLatin1Char('~')) || text.contains(QLatin1Char('#'))
+            || text.contains(QLatin1String("=="))) {
             highlightInline(text);
         }
     }
@@ -401,12 +445,30 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression headingRe(QStringLiteral("^(#{1,6})(\\s+)(.*)$"));
         const QRegularExpressionMatch heading = headingRe.match(text);
         if (heading.hasMatch()) {
-            // The #s show only on the caret's line, as Obsidian and Bear do;
-            // elsewhere the heading reads as a heading.
-            setFormat(0, heading.capturedLength(1) + heading.capturedLength(2),
-                      caretInCurrentBlock() ? m_markerFormat : m_hiddenMarkerFormat);
-            setFormat(heading.capturedStart(3), heading.capturedLength(3),
-                      m_headingFormat);
+            const int level = heading.capturedLength(1);
+            const int prefix = heading.capturedStart(3);
+            auto title = m_headingFormat;
+            auto marker = m_markerFormat;
+            if (rendered()) {
+                const int base = QFontInfo(document()->defaultFont()).pixelSize();
+                static constexpr double sizes[] = {1.85, 1.6, 1.36, 1.18, 1, 1, 0.86};
+                const int size = qRound(base * sizes[level == 1 && currentBlock().position() == 0 ? 0 : level]);
+                title.setProperty(QTextFormat::FontPixelSize, size);
+                title.setFontWeight(QFont::DemiBold);
+                if (level == 6) {
+                    title.setFontCapitalization(QFont::AllUppercase);
+                    title.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                    title.setFontLetterSpacing(0.5);
+                }
+                // While writing the heading, hang the prefix in the gutter.
+                // Enter the actual prefix and it expands for direct editing.
+                if (caretInCurrentBlock() && m_caret.positionInBlock() >= prefix)
+                    marker = m_hiddenMarkerFormat;
+                else
+                    marker.setProperty(QTextFormat::FontPixelSize, size);
+            }
+            setFormat(0, prefix, caretInCurrentBlock() ? marker : m_hiddenMarkerFormat);
+            setFormat(prefix, heading.capturedLength(3), title);
             return;
         }
     }
@@ -415,8 +477,33 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression quoteRe(QStringLiteral("^(\\s*>+\\s?)(.*)$"));
         const QRegularExpressionMatch quote = quoteRe.match(text);
         if (quote.hasMatch()) {
-            setFormat(0, quote.capturedLength(1), m_markerFormat);
+            const bool render = rendered() && !caretInCurrentBlock();
+            setFormat(0, quote.capturedLength(1), render ? m_hiddenMarkerFormat : m_markerFormat);
             setFormat(quote.capturedStart(2), quote.capturedLength(2), m_quoteFormat);
+            static const QRegularExpression callout(QStringLiteral(R"(^\s*>\s*\[!([\w-]+)\]([-+]?)\s*(.*)$)"));
+            const auto title = callout.match(text);
+            if (title.hasMatch()) {
+                auto label = m_taskBoxFormat;
+                label.setFontWeight(QFont::DemiBold);
+                const bool custom = !title.captured(3).isEmpty();
+                const int start = title.capturedStart(custom ? 3 : 1);
+                if (!custom && rendered()) label.setFontCapitalization(QFont::Capitalize);
+                if (render) {
+                    // The overlay draws the icon and the title in the
+                    // callout's colour; the text keeps its width under it,
+                    // after a gap the icon sits in.
+                    setFormat(0, text.length(), m_hiddenMarkerFormat);
+                    const int base = QFontInfo(document()->defaultFont()).pixelSize();
+                    label.setForeground(Qt::transparent);
+                    label.setProperty(QTextFormat::FontPixelSize, qRound(base * 0.93));
+                    if (start > 0) {
+                        auto gap = m_hiddenMarkerFormat;
+                        gap.setFontLetterSpacing(gap.fontLetterSpacing() + qRound(base * 1.45));
+                        setFormat(start - 1, 1, gap);
+                    }
+                }
+                setFormat(start, title.capturedLength(custom ? 3 : 1), label);
+            }
         }
     }
 
@@ -427,9 +514,29 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         const QRegularExpressionMatch list = listRe.match(text);
         if (list.hasMatch()) {
             setFormat(0, list.capturedLength(1), m_markerFormat);
+            // Live draws a bullet over an unordered item's marker, which
+            // keeps its width so the text doesn't move when it shows.
+            const int bullet = list.capturedStart(1) + list.captured(1).indexOf(QRegularExpression(QStringLiteral("\\S")));
+            if (rendered() && list.capturedLength(2) == 0 && !caretInCurrentBlock()
+                    && QStringLiteral("-+*").contains(text.at(bullet))) {
+                auto hidden = m_markerFormat;
+                hidden.setForeground(Qt::transparent);
+                setFormat(bullet, 1, hidden);
+            }
             // A task's box takes the accent, and a done task recedes.
             if (list.capturedLength(2) > 0) {
-                setFormat(list.capturedStart(2), 3, m_taskBoxFormat);
+                if (rendered() && !caretInCurrentBlock()) {
+                    // Leave a fixed-width hit area for the overlaid checkbox.
+                    int indent = 0;
+                    while (indent < text.size() && text.at(indent).isSpace()) ++indent;
+                    const int length = list.capturedEnd(2) - indent;
+                    setFormat(indent, length, m_hiddenMarkerFormat);
+                    auto gap = m_hiddenMarkerFormat;
+                    gap.setFontLetterSpacing(gap.fontLetterSpacing() + QFontInfo(document()->defaultFont()).pixelSize());
+                    setFormat(indent + length - 1, 1, gap);
+                } else {
+                    setFormat(list.capturedStart(2), 3, m_taskBoxFormat);
+                }
                 if (text.at(list.capturedStart(2) + 1) != QLatin1Char(' '))
                     setFormat(list.capturedStart(3), list.capturedLength(3), m_taskDoneFormat);
             }
@@ -437,7 +544,7 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
     }
 
     if (isThematicBreak(text))
-        setFormat(0, text.length(), m_markerFormat);
+        setFormat(0, text.length(), rendered() && !caretInCurrentBlock() ? m_hiddenMarkerFormat : m_markerFormat);
 }
 
 // A line of three or more -, * or _ (spaces allowed between) is a rule, not
@@ -490,6 +597,32 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
         for (int i = item.content.start; i < item.content.start + item.content.length; ++i) {
             if (!inCode[i] || item.kind == InlineKind::Strikethrough)
                 mergeFormat(i, contentFormat);
+        }
+    }
+
+    if (text.contains(QLatin1Char('#'))) {
+        static const QRegularExpression tags(QStringLiteral(R"((?<!\S)#[\p{L}\p{N}_/-]+)"));
+        auto matches = tags.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            for (int i = match.capturedStart(); i < match.capturedEnd(); ++i)
+                if (!inCode[i]) mergeFormat(i, m_tagFormat);
+        }
+    }
+    if (text.contains(QLatin1String("=="))) {
+        static const QRegularExpression marks(QStringLiteral(R"((?<![=\\])==([^=]+)==(?![=]))"));
+        auto matches = marks.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const int start = match.capturedStart();
+            const int end = match.capturedEnd();
+            if (inCode[start] || inCode[end - 1]) continue;
+            for (int i = start + 2; i < end - 2; ++i)
+                if (!inCode[i]) mergeFormat(i, m_highlightFormat);
+            const bool reveal = caretInCurrentBlock() && m_caret.positionInBlock() >= start
+                && m_caret.positionInBlock() <= end;
+            for (int i : {start, end - 2})
+                setFormat(i, 2, reveal ? m_markerFormat : m_hiddenMarkerFormat);
         }
     }
 

@@ -18,6 +18,7 @@ public:
     void setSearch(const QString &query, int currentMatchStart);
     void setCaret(int position);
     void refreshFont();
+    void setViewMode(const QString &mode);
 
     // Says whether a wiki link's target names a note, so links to missing
     // notes can look different. Without one every link looks resolved.
@@ -81,7 +82,11 @@ private:
     void highlightInline(const QString &text);
     void highlightSearch(const QString &text);
     bool caretInCurrentBlock() const;
+    // Live and Read render the note; Source and a standalone highlighter don't.
+    bool rendered() const { return m_mode == QLatin1String("live") || m_mode == QLatin1String("read"); }
 
+    // A standalone highlighter has no overlay to draw replacement markers.
+    QString m_mode;
     bool m_darkMode = true;
     QString m_customBackground;
     QString m_customForeground;
@@ -94,6 +99,8 @@ private:
     QTextCharFormat m_italicFormat;
     QTextCharFormat m_codeFormat;
     QTextCharFormat m_fenceFormat;
+    QTextCharFormat m_tagFormat;
+    QTextCharFormat m_highlightFormat;
     QTextCharFormat m_quoteFormat;
     QTextCharFormat m_linkFormat;
     QTextCharFormat m_missingLinkFormat;

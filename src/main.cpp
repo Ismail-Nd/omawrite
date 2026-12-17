@@ -20,6 +20,7 @@
 #include <algorithm>
 
 #include "backend.h"
+#include "blockdecorations.h"
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
@@ -69,6 +70,7 @@ int main(int argc, char *argv[]) {
     if (!shot.isEmpty() && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
     if (!shot.isEmpty() && app.platformName() == "offscreen")
         QCursor::setPos(-100, -100);
     app.setApplicationName(QStringLiteral("omawrite"));
@@ -127,6 +129,8 @@ int main(int argc, char *argv[]) {
     });
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
     // The chrome speaks in the desktop's monospace font, as fontconfig names it.
+    engine.rootContext()->setContextProperty("sansFamily", QFontInfo(QFont("sans-serif")).family());
+    engine.rootContext()->setContextProperty("serifFamily", QFontInfo(QFont("serif")).family());
     engine.rootContext()->setContextProperty(QStringLiteral("systemFontFamily"), QFontInfo(QFont(QStringLiteral("monospace"))).family());
     auto *workspace = qobject_cast<Workspace *>(backend.workspace());
     auto *library = new NotesLibrary(workspace);

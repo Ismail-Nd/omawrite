@@ -30,6 +30,16 @@
         <file alias="ExternalChangeDialog.qml">ExternalChangeDialog.qml</file>
         <file alias="FontPicker.qml">FontPicker.qml</file>
         <file alias="EditorPopover.qml">EditorPopover.qml</file>
+        <file alias="SelectionToolbar.qml">SelectionToolbar.qml</file>
+        <file alias="icons/callout-info.svg">icons/callout-info.svg</file>
+        <file alias="icons/callout-check.svg">icons/callout-check.svg</file>
+        <file alias="icons/callout-alert.svg">icons/callout-alert.svg</file>
+        <file alias="icons/callout-fail.svg">icons/callout-fail.svg</file>
+        <file alias="icons/callout-zap.svg">icons/callout-zap.svg</file>
+        <file alias="icons/callout-flame.svg">icons/callout-flame.svg</file>
+        <file alias="icons/callout-bug.svg">icons/callout-bug.svg</file>
+        <file alias="icons/callout-clipboard.svg">icons/callout-clipboard.svg</file>
+        <file alias="icons/help.svg">icons/help.svg</file>
         <file alias="EditorMutations.js">EditorMutations.js</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
