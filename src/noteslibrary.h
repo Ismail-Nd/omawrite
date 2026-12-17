@@ -107,6 +107,15 @@ public:
     // Puts a [[link]] to the note on the clipboard: its name, or its path in
     // the notes folder when another note has the same name.
     Q_INVOKABLE QString copyLink(const QString &path);
+    // The right panel's unlinked mentions: turns the mention at position
+    // (zero-based, in the indexed text) into a [[link]]. A note open in a tab
+    // is edited in its editor, so Ctrl+Z undoes it there; any other note is
+    // rewritten atomically after checking the mention is still where the
+    // index saw it. Returns {ok, path, position, before, after, error}; pass
+    // `after` and `before` back to replaceInNote to undo.
+    Q_INVOKABLE QVariantMap linkMention(const QString &path, int position, int length, const QString &linkText);
+    Q_INVOKABLE QVariantMap replaceInNote(const QString &path, int position, const QString &expected,
+                                          const QString &replacement);
 
 signals:
     void indexChanged();

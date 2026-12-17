@@ -863,3 +863,67 @@ QString NotesLibrary::copyLink(const QString &path) {
     emit completed("copyLink", path);
     return link;
 }
+
+QVariantMap NotesLibrary::linkMention(const QString &path, int position, int length, const QString &linkText) {
+    const auto note = m_index.notes.constFind(path);
+    if (note == m_index.notes.cend() || position < 0 || length <= 0 || position + length > note->text.size() ||
+        linkText.isEmpty())
+        return {{"ok", false}, {"error", tr("This mention is no longer in the note.")}};
+    const QString mention = note->text.mid(position, length);
+    const QString replacement = mention == linkText ? "[[" + linkText + "]]"
+                                                    : "[[" + linkText + "|" + mention + "]]";
+    return replaceInNote(path, position, mention, replacement);
+}
+
+QVariantMap NotesLibrary::replaceInNote(const QString &path, int position, const QString &expected,
+                                        const QString &replacement) {
+    QVariantMap edit{{"ok", false}, {"path", path}, {"position", position}, {"before", expected},
+                     {"after", replacement}};
+    const QString stale = tr("%1 changed since it was indexed. Try again in a moment.")
+                              .arg(QFileInfo(path).completeBaseName());
+    if (!validNote(rootPath(), path) || position < 0) {
+        edit["error"] = tr("Choose a note inside your notes folder.");
+        return edit;
+    }
+    // Open in a tab: edit the editor's text, so the change joins its undo
+    // history and the tab never sees an outside edit.
+    const int tab = m_workspace->tabForPath(path);
+    if (tab >= 0) {
+        Backend *document = m_workspace->documentAt(tab);
+        if (document->currentDocumentText().mid(position, expected.size()) != expected) {
+            edit["error"] = stale;
+            return edit;
+        }
+        document->replaceRange(position, position + expected.size(), replacement);
+        edit["ok"] = true;
+        edit["inTab"] = true;
+        return edit;
+    }
+    QFile original(path);
+    if (!original.open(QIODevice::ReadOnly)) {
+        edit["error"] = tr("Could not read %1.").arg(path);
+        return edit;
+    }
+    const QByteArray raw = original.readAll();
+    original.close();
+    const QByteArray bom = raw.startsWith("\xef\xbb\xbf") ? QByteArray("\xef\xbb\xbf") : QByteArray();
+    const bool crlf = raw.contains("\r\n");
+    QString text = QString::fromUtf8(raw.mid(bom.size()));
+    if (crlf)
+        text.replace("\r\n", "\n");
+    if (text.mid(position, expected.size()) != expected) {
+        edit["error"] = stale;
+        return edit;
+    }
+    text.replace(position, expected.size(), replacement);
+    if (crlf)
+        text.replace("\n", "\r\n");
+    if (!saveBytes(path, bom + text.toUtf8())) {
+        edit["error"] = tr("Could not save %1.").arg(path);
+        return edit;
+    }
+    edit["ok"] = true;
+    edit["inTab"] = false;
+    refresh();
+    return edit;
+}
