@@ -3,6 +3,7 @@
 #include <QFontDatabase>
 #include <QApplication>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
@@ -161,6 +162,30 @@ int main(int argc, char *argv[]) {
                         QMetaObject::invokeMethod(shortcut, "activated");
                         break;
                     }
+                }
+            });
+        }
+        // OMARCHY_LOOK_TYPE is typed into the editor at the end of the note,
+        // after the keys, so a capture can show what typing opens (the [[
+        // link picker, the / menu), which no Shortcut reaches.
+        const QString typed = qEnvironmentVariable("OMARCHY_LOOK_TYPE");
+        if (!typed.isEmpty()) {
+            QTimer::singleShot(800 + keys.size() * 300, &app, [&engine, typed] {
+                auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+                if (!window)
+                    return;
+                const auto press = [window](int key, Qt::KeyboardModifiers modifiers, const QString &text) {
+                    QKeyEvent down(QEvent::KeyPress, key, modifiers, text);
+                    QCoreApplication::sendEvent(window, &down);
+                    QKeyEvent up(QEvent::KeyRelease, key, modifiers, text);
+                    QCoreApplication::sendEvent(window, &up);
+                };
+                press(Qt::Key_End, Qt::ControlModifier, {});
+                for (const QChar c : typed) {
+                    if (c == QLatin1Char('\n'))
+                        press(Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+                    else
+                        press(c.isLetter() ? int(c.toUpper().unicode()) : int(c.unicode()), Qt::NoModifier, QString(c));
                 }
             });
         }
