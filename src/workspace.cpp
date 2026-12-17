@@ -12,7 +12,7 @@ Workspace::Workspace(Backend *initial) : QAbstractListModel(initial) {
     append(initial);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this,
             [this] { QTimer::singleShot(100, this, &Workspace::refresh); });
-    const QUrl saved = QSettings().value("workspace/folder").toUrl();
+    const QUrl saved = configuredFolder();
     if (saved.isLocalFile() && QFileInfo(saved.toLocalFile()).isDir())
         setFolder(saved);
 }
@@ -127,6 +127,14 @@ void Workspace::removeTab(int row) {
     emit activeChanged();
 }
 QString Workspace::folderName() const { return QFileInfo(m_folder.toLocalFile()).fileName(); }
+QUrl Workspace::configuredFolder() {
+    const auto folder = qEnvironmentVariable("OMAWRITE_NOTES_FOLDER");
+    if (folder.isEmpty())
+        return QSettings().value("workspace/folder").toUrl();
+    const QFileInfo info(folder);
+    return info.isDir() ? QUrl::fromLocalFile(info.canonicalFilePath()) : QUrl();
+}
+
 void Workspace::setFolder(const QUrl &url) {
     if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isDir()) {
         error("Choose an existing local folder.");
@@ -134,7 +142,8 @@ void Workspace::setFolder(const QUrl &url) {
     }
     m_folder = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).canonicalFilePath());
     m_expanded.clear();
-    QSettings().setValue("workspace/folder", m_folder);
+    if (qEnvironmentVariableIsEmpty("OMAWRITE_NOTES_FOLDER"))
+        QSettings().setValue("workspace/folder", m_folder);
     emit folderChanged();
     refresh();
 }

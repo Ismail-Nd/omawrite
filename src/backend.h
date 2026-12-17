@@ -30,6 +30,7 @@ class Backend : public QObject {
     Q_PROPERTY(int readingMinutes READ readingMinutes NOTIFY wordCountChanged)
     Q_PROPERTY(QVariantList outline READ outline NOTIFY statisticsChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
+    Q_PROPERTY(qreal desktopTextScale READ desktopTextScale NOTIFY textScaleChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
     Q_PROPERTY(QString themeBackground READ themeBackground NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeForeground READ themeForeground NOTIFY themeColorsChanged)
@@ -61,6 +62,7 @@ public:
     bool darkMode() const { return m_darkMode; }
     void setDarkMode(bool darkMode);
     // What the desktop asks for, times what the user asked for on top of it.
+    qreal desktopTextScale() const { return m_desktopTextScale; }
     qreal textScale() const { return m_desktopTextScale * m_textZoom; }
     void setDesktopTextScale(qreal textScale);
     QString themeBackground() const { return m_themeBackground; }

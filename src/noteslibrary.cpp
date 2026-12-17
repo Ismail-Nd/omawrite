@@ -189,6 +189,8 @@ void NotesLibrary::followPath() {
 }
 
 void NotesLibrary::saveHistory() {
+    if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+        return;
     QSettings settings;
     settings.setValue(m_settingsKey + "pins", m_filters.pins);
     settings.setValue(m_settingsKey + "recent", m_filters.recent);

@@ -24,6 +24,7 @@ class Workspace : public QAbstractListModel {
     int activeIndex() const { return m_active; }
     Backend *activeBackend() const;
     void setActiveIndex(int index);
+    static QUrl configuredFolder();
     QUrl folder() const { return m_folder; }
     QString folderName() const;
     QString folderPath() const { return m_folder.toLocalFile(); }

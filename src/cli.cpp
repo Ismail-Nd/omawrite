@@ -2,13 +2,13 @@
 
 #include "markdownhighlighter.h"
 #include "noteindex.h"
+#include "workspace.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QTextStream>
 #include <QUrl>
 
@@ -77,7 +77,7 @@ int Cli::runNotes(QStringList arguments, QTextStream &out, QTextStream &err) {
         return fail(usage());
 
     NoteIndex index;
-    index.root = QSettings().value("workspace/folder").toUrl().toLocalFile();
+    index.root = Workspace::configuredFolder().toLocalFile();
     if (index.root.isEmpty() || !QFileInfo(index.root).isDir())
         return fail("Choose a notes folder in Omawrite first.");
     index.update();

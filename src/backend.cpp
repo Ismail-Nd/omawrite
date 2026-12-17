@@ -723,6 +723,12 @@ bool Backend::insideFence(int position) const {
 }
 
 QVariantMap Backend::windowGeometry() const {
+    if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT")) {
+        const auto size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');
+        const int width = size.value(0).toInt(), height = size.value(1).toInt();
+        return {{"x", -1}, {"y", -1}, {"width", width > 0 ? width : 1280},
+                {"height", height > 0 ? height : 820}, {"maximized", false}};
+    }
     QSettings settings;
     return {{QStringLiteral("x"), settings.value(QStringLiteral("window/x"), -1)},
             {QStringLiteral("y"), settings.value(QStringLiteral("window/y"), -1)},
@@ -732,6 +738,8 @@ QVariantMap Backend::windowGeometry() const {
 }
 
 void Backend::saveWindowGeometry(int x, int y, int width, int height, bool maximized) {
+    if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+        return;
     QSettings settings;
     if (!maximized) {
         settings.setValue(QStringLiteral("window/x"), x);
@@ -810,7 +818,14 @@ void Backend::loadDocumentText(const QString &text) {
     m_wordCountTimer.stop();
     m_wordCountStale = true;
     m_wordCountAgain = false;
-    setStatistics(statistics(text));
+    // Opening a large note should not synchronously scan all its words and
+    // headings. Short notes still have immediate counts when switching tabs.
+    if (text.size() > 32768) {
+        setStatistics({});
+        scheduleWordCount();
+    } else {
+        setStatistics(statistics(text));
+    }
 }
 
 void Backend::setFileUrl(const QUrl &url) {
@@ -848,7 +863,7 @@ void Backend::saveTo(const QUrl &url) {
     QSaveFile file(url.toLocalFile());
     // A shared standalone document may allow writing only the file. Library
     // notes always require a temporary sibling and an atomic replacement.
-    const QString root = QSettings().value("workspace/folder").toUrl().toLocalFile();
+    const QString root = Workspace::configuredFolder().toLocalFile();
     const QString relative = QDir(root).relativeFilePath(QFileInfo(url.toLocalFile()).absoluteFilePath());
     file.setDirectWriteFallback(root.isEmpty() || relative.startsWith("../"));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -1219,7 +1234,7 @@ QUrl Backend::suggestedSaveUrl() const {
     if (m_fileUrl.isLocalFile())
         return m_fileUrl;
 
-    const QUrl notesFolder = QSettings().value("workspace/folder").toUrl();
+    const QUrl notesFolder = Workspace::configuredFolder();
     const QString savedDirectory = notesFolder.isLocalFile() && QDir(notesFolder.toLocalFile()).exists()
         ? notesFolder.toLocalFile() : QSettings().value(lastSaveDirectorySetting).toString();
     const QDir directory = savedDirectory.isEmpty() || !QDir(savedDirectory).exists()
