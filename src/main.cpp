@@ -7,11 +7,15 @@
 #include <QQmlContext>
 #include <QQmlError>
 #include <QQuickStyle>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
 #include <QFile>
+
+#include <algorithm>
 
 #include "backend.h"
 #include "cli.h"
@@ -21,6 +25,29 @@
 #include "workspace.h"
 
 #define OMAWRITE_VERSION "0.7.2"
+
+// Every Shortcut in the window, including those in Repeater delegates, which
+// sit in the visual tree rather than under the window's QObject children.
+static QList<QObject *> lookShortcuts(QObject *root) {
+    QList<QObject *> found;
+    QSet<QObject *> seen;
+    QList<QObject *> pending{root};
+    if (auto *window = qobject_cast<QQuickWindow *>(root))
+        pending.append(window->contentItem());
+    while (!pending.isEmpty()) {
+        QObject *object = pending.takeLast();
+        if (!object || seen.contains(object))
+            continue;
+        seen.insert(object);
+        if (qstrcmp(object->metaObject()->className(), "QQuickShortcut") == 0)
+            found.append(object);
+        pending.append(object->children());
+        if (auto *item = qobject_cast<QQuickItem *>(object))
+            for (QQuickItem *child : item->childItems())
+                pending.append(child);
+    }
+    return found;
+}
 
 int main(int argc, char *argv[]) {
     // Answered before the application exists, so they need no display.
@@ -120,10 +147,17 @@ int main(int argc, char *argv[]) {
         const QStringList keys = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(' ', Qt::SkipEmptyParts);
         for (int i = 0; i < keys.size(); ++i) {
             QTimer::singleShot(800 + i * 300, &app, [&engine, key = QKeySequence(keys[i])] {
-                for (QObject *shortcut : engine.rootObjects().constFirst()->findChildren<QObject *>()) {
-                    if (qstrcmp(shortcut->metaObject()->className(), "QQuickShortcut") == 0
-                        && shortcut->property("enabled").toBool()
-                        && QKeySequence(shortcut->property("sequence").toString()) == key) {
+                for (QObject *shortcut : lookShortcuts(engine.rootObjects().constFirst())) {
+                    if (!shortcut->property("enabled").toBool())
+                        continue;
+                    // A Shortcut names its keys in `sequence` or in `sequences`.
+                    QVariantList sequences = shortcut->property("sequences").toList();
+                    sequences.prepend(shortcut->property("sequence"));
+                    const bool matches = std::any_of(sequences.cbegin(), sequences.cend(),
+                        [&key](const QVariant &sequence) {
+                            return QKeySequence(sequence.toString()) == key;
+                        });
+                    if (matches) {
                         QMetaObject::invokeMethod(shortcut, "activated");
                         break;
                     }
