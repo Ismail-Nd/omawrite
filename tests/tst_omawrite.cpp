@@ -6194,6 +6194,177 @@ private slots:
         QTRY_VERIFY(keep->property("activeFocus").toBool());
     }
 
+    // W2-G. Focus mode fades out the sidebar, top bar, right panel and
+    // status bar, shows the HUD, and Esc brings the chrome back.
+    void focusModeHidesChromeAndEscRestoresIt() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Focus.md"), "# Focus\n\nOne paragraph here.\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Focus.md")));
+        notes.window->setProperty("inspectorVisible", true);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
+        auto *statusBar = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        auto *topBar = findInWindow<QQuickItem *>(notes.window, "topBar");
+        auto *inspector = findInWindow<QQuickItem *>(notes.window, "inspector");
+        auto *hud = findInWindow<QQuickItem *>(notes.pane(), "focusHud");
+        QVERIFY(sidebar && statusBar && topBar && inspector && hud);
+        QTRY_VERIFY(inspector->isVisible());
+        QVERIFY(!hud->isVisible());
+
+        QTest::keyClick(notes.window, Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(notes.window->property("focusMode").toBool());
+        QTRY_VERIFY(!sidebar->isVisible());
+        QVERIFY(!statusBar->isVisible());
+        QVERIFY(!topBar->isVisible());
+        QVERIFY(!inspector->isVisible());
+        QCOMPARE(notes.window->property("chromeOpacity").toReal(), 0.0);
+        QTRY_VERIFY(hud->isVisible());
+        // Focus mode scrolls like a typewriter.
+        QVERIFY(notes.pane()->property("typewriter").toBool());
+
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QVERIFY(!notes.window->property("focusMode").toBool());
+        QVERIFY(sidebar->isVisible());
+        QVERIFY(statusBar->isVisible());
+        QVERIFY(topBar->isVisible());
+        QVERIFY(inspector->isVisible());
+        QTRY_COMPARE(notes.window->property("chromeOpacity").toReal(), 1.0);
+        QTRY_VERIFY(!hud->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Dimming is an overlay: the lit span follows the caret by paragraph or
+    // sentence, and the text, the undo stack and the file never change.
+    void focusDimmingLeavesTextAndUndoAlone() {
+        QTemporaryDir directory;
+        const QByteArray contents = "# Dim\n\nFirst paragraph. It has two sentences.\n\n"
+                                    "Second one starts here. Then it goes on\nover a second line. The end.\n\n- item\n";
+        writeFile(directory.filePath("Dim.md"), contents);
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickItem *editor = notes.open(directory.filePath("Dim.md"));
+        QVERIFY(editor);
+        auto *document = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        const QString text = editor->property("text").toString();
+        const int undoSteps = document->availableUndoSteps();
+        auto *overlay = findInWindow<QQuickItem *>(notes.pane(), "focusOverlay");
+        auto *above = findInWindow<QQuickItem *>(notes.pane(), "focusDimAbove");
+        auto *below = findInWindow<QQuickItem *>(notes.pane(), "focusDimBelow");
+        QVERIFY(overlay && above && below);
+
+        notes.window->setProperty("focusDimming", "paragraph");
+        notes.window->setProperty("focusMode", true);
+        QTRY_VERIFY(overlay->property("dimmed").toBool());
+        const int second = text.indexOf("Second");
+        editor->setProperty("cursorPosition", text.indexOf("goes on"));
+        QTRY_COMPARE(overlay->property("span").toMap().value("start").toInt(), second);
+        QCOMPARE(overlay->property("span").toMap().value("end").toInt(), text.indexOf("The end.") + 8);
+        QTRY_VERIFY(above->height() > 0);
+        QTRY_VERIFY(below->y() > above->height());
+
+        notes.window->setProperty("focusDimming", "sentence");
+        QTRY_COMPARE(overlay->property("span").toMap().value("start").toInt(), text.indexOf("Then it"));
+        QCOMPARE(overlay->property("span").toMap().value("end").toInt(), text.indexOf("line.") + 5);
+        editor->setProperty("cursorPosition", text.indexOf("two sentences"));
+        QTRY_COMPARE(overlay->property("span").toMap().value("start").toInt(), text.indexOf("It has"));
+
+        // A selection shows everything.
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 0), Q_ARG(int, 4));
+        QTRY_VERIFY(!overlay->property("dimmed").toBool());
+        editor->setProperty("cursorPosition", 0);
+
+        notes.window->setProperty("focusMode", false);
+        QTRY_VERIFY(!overlay->property("dimmed").toBool());
+        QCOMPARE(editor->property("text").toString(), text);
+        QCOMPARE(document->availableUndoSteps(), undoSteps);
+        QVERIFY(!notes.backend.workspace()->property("activeBackend").value<Backend *>()->modified());
+        QFile file(directory.filePath("Dim.md"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), contents);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // A note's `goal` property sets its word goal: the status bar's ring and
+    // the stats popover show the progress. Without one, a session goal set
+    // in the popover counts the words written, and reaching it says so.
+    void goalFromFrontMatterShowsProgress() {
+        QTemporaryDir directory;
+        writeFile(directory.filePath("Goal.md"), "---\ngoal: 40\n---\n# Goal\n\none two three four five six\n");
+        writeFile(directory.filePath("Free.md"), "# Free\n\n");
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(directory.filePath("Goal.md")));
+        auto *goals = findInWindow<QObject *>(notes.window, "statsPopover");
+        auto *ring = findInWindow<QQuickItem *>(notes.window, "statusGoalRing");
+        QVERIFY(goals && ring);
+        QTRY_COMPARE(goals->property("goalTarget").toInt(), 40);
+        QCOMPARE(goals->property("goalKind").toString(), QString("note"));
+        auto *backend = qobject_cast<Workspace *>(notes.backend.workspace())->activeBackend();
+        QTRY_COMPARE(goals->property("goalValue").toInt(), backend->wordCount());
+        QCOMPARE(goals->property("progress").toReal(), backend->wordCount() / 40.0);
+        QVERIFY(ring->isVisible());
+        QCOMPARE(ring->property("progress").toReal(), backend->wordCount() / 40.0);
+
+        // No goal property: the session goal.
+        QQuickItem *editor = notes.open(directory.filePath("Free.md"));
+        QVERIFY(editor);
+        QTRY_COMPARE(goals->property("goalTarget").toInt(), 0);
+        QVERIFY(!ring->isVisible());
+        const int written = notes.backend.wordsWrittenSession();
+        goals->setProperty("sessionGoal", written + 3);
+        QCOMPARE(goals->property("goalKind").toString(), QString("session"));
+        editor->setProperty("cursorPosition", editor->property("length").toInt());
+        typeInto(notes.window, "alpha beta gamma delta ");
+        QTRY_VERIFY(notes.backend.wordsWrittenSession() >= written + 3);
+        QTRY_VERIFY(goals->property("reached").toBool());
+        auto *toast = findInWindow<QObject *>(notes.window, "toast");
+        QVERIFY(toast);
+        QTRY_VERIFY(toast->property("text").toString().contains(QString::number(written + 3)));
+        QVERIFY(notes.backend.wordsWrittenToday() >= 4);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Clicking the word count opens the stats popover, which counts a known
+    // text and its selection.
+    void statsPopoverCountsAKnownText() {
+        QTemporaryDir directory;
+        const QString text = "---\ngoal: 10\n---\n# Title\n\nOne two three. Four five!\nSix?\n\n- item one\n- item two\n";
+        writeFile(directory.filePath("Stats.md"), text.toUtf8());
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        QQuickItem *editor = notes.open(directory.filePath("Stats.md"));
+        QVERIFY(editor);
+        auto *label = findInWindow<QQuickItem *>(notes.window, "wordCountLabel");
+        auto *popover = findInWindow<QObject *>(notes.window, "statsPopover");
+        QVERIFY(label && popover);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, label->mapToScene(label->boundingRect().center()).toPoint());
+        QTRY_VERIFY(popover->property("opened").toBool());
+        const auto stat = [&](const char *name) {
+            auto *row = popover->findChild<QObject *>(name);
+            return row ? row->property("value").toString() : QStringLiteral("missing");
+        };
+        int nonSpace = 0;
+        for (QChar c : text)
+            nonSpace += !c.isSpace();
+        QTRY_COMPARE(stat("words"), QString("13"));
+        QCOMPARE(stat("characters"), QLocale().toString(text.size()));
+        QCOMPARE(stat("charactersNoSpaces"), QLocale().toString(nonSpace));
+        QCOMPARE(stat("sentences"), QString("6"));
+        QCOMPARE(stat("paragraphs"), QString("4"));
+        QCOMPARE(popover->property("stats").toMap().value("readingMinutes").toInt(), 1);
+        QCOMPARE(popover->property("stats").toMap().value("speakingMinutes").toInt(), 1);
+
+        const int start = text.indexOf("One");
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, start), Q_ARG(int, start + 13));
+        QTRY_COMPARE(stat("selectionWords"), QString("3"));
+        QCOMPARE(stat("selectionCharacters"), QString("13"));
+
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!popover->property("opened").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
 private:
     // The character formats the highlighter gives a single line of text.
     static QList<QTextCharFormat> highlightedFormats(const QString &text, int caret = -1) {

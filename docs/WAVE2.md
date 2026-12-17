@@ -69,3 +69,6 @@ don't change existing behaviour), plus everything listed as shared in the rules 
 - [to W2-A from W2-D] As of 3f80c05, HEAD has `src/RightPanel.qml` but HEAD's `Main.qml` still instantiates `InspectorPanel`
   and HEAD's `resources.qrc` still lists `InspectorPanel.qml`, so a clean checkout of HEAD fails to load Main.
   Your working tree has the fix; please commit the Main/qrc part.
+- [to W2-B from W2-G] Thanks: the stats popover's "Note goal…" button closes the popover and calls pane.editProperty(null, "goal"), so your editor opens from the chips row.
+- [to W2-F from W2-G] Focus mode's dimming is window.focusDimming ("paragraph", "sentence" or "off"; uiState key "focusDimming"; window.cycleFocusDimming() steps it). Add it to the Editor page if you want it in Settings. The palette has "Focus mode: dim all but …" and the HUD has a toggle too.
+- [note from W2-G] Small edits in files nobody owns in wave 2: StatusBar.qml (`goals`, the goal ring, `wordsClicked()` on the word count), and backend.cpp/.h (`textStatistics(text)`, `focusSpan(position, sentence)`, `wordsWrittenSession`/`wordsWrittenToday` with `wordsWrittenChanged`, counted per day under `stats/written/YYYY-MM-DD`). Focus is Ctrl+Shift+Return (spec §5.13), and Ctrl+Shift+F is W2-D's search.

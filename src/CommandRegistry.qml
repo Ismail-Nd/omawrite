@@ -124,6 +124,13 @@ Item {
           keys: ["Ctrl+Shift+B", "Ctrl+Shift+I"], owner: "main" },
         { id: "focus", group: "view", icon: "focus", title: hasHost && host.focusMode ? qsTr("Leave focus mode") : qsTr("Focus mode"),
           keys: ["Ctrl+Shift+Return"], owner: "main" },
+        { id: "focus-dimming", group: "view", icon: "focus",
+          title: !hasHost || host.focusDimming === "paragraph" ? qsTr("Focus mode: dim all but the sentence")
+               : host.focusDimming === "sentence" ? qsTr("Focus mode: no dimming") : qsTr("Focus mode: dim all but the paragraph"),
+          keys: [], owner: "registry", run: function() { if (registry.hasHost) registry.host.cycleFocusDimming(); } },
+        { id: "word-stats", group: "view", icon: "hash", title: qsTr("Word count and goal…"), keys: [], owner: "registry",
+          enabled: !hasHost || host.goals !== undefined,
+          run: function() { if (registry.hasHost && registry.host.goals) registry.host.goals.open(); } },
         { id: "typewriter", group: "view", icon: "typewriter",
           title: hasHost && host.typewriterMode ? qsTr("Turn off typewriter scrolling") : qsTr("Turn on typewriter scrolling"), keys: [], owner: "registry" },
         { id: "fullscreen", group: "view", icon: "fullscreen", title: qsTr("Full screen"), keys: ["F11", "Meta+F"], owner: "pane" },

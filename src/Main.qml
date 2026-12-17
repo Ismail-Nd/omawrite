@@ -26,6 +26,17 @@ ApplicationWindow {
     property bool sidebarVisible: backend.uiState("sidebarVisible", true)
     property bool inspectorVisible: backend.uiState("inspectorVisible", false)
     property bool focusMode: false
+    // Focus mode fades the chrome out (EXIT 150 ms) before it leaves the
+    // layout, and back in when it ends. `focusDimming` is what stays lit:
+    // "paragraph", "sentence" or "off" (FocusOverlay).
+    property real chromeOpacity: focusMode ? 0 : 1
+    Behavior on chromeOpacity { NumberAnimation { duration: window.focusMode ? theme.exitDuration : theme.enterDuration; easing.type: Easing.OutCubic } }
+    readonly property bool chromeHidden: focusMode && chromeOpacity === 0
+    property string focusDimming: backend.uiState("focusDimming", "paragraph")
+    onFocusDimmingChanged: backend.setUiState("focusDimming", focusDimming)
+    function cycleFocusDimming() { focusDimming = focusDimming === "paragraph" ? "sentence" : focusDimming === "sentence" ? "off" : "paragraph"; }
+    // The writing goal and its progress, for the status bar and the HUD.
+    readonly property var goals: statsPopover
     property bool typewriterMode: backend.uiState("typewriterMode", false)
     onSidebarVisibleChanged: backend.setUiState("sidebarVisible", sidebarVisible)
     onInspectorVisibleChanged: backend.setUiState("inspectorVisible", inspectorVisible)
@@ -59,12 +70,12 @@ ApplicationWindow {
     // Esc, a click outside, or when a note is chosen, and their docked state
     // is kept for when the window widens again.
     readonly property bool sidebarFloats: width < theme.s(820)
-    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || focusMode ? 0 : Math.min(sidebarSize, width * 0.36) + 1
+    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || chromeHidden ? 0 : Math.min(sidebarSize, width * 0.36) + 1
     readonly property bool panelFloats: width < theme.s(1000) || width - sidebarInlineWidth - theme.inspectorWidth < theme.s(480)
     property bool sidebarOverlayOpen: false
     property bool panelOverlayOpen: false
-    readonly property bool sidebarShown: !focusMode && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
-    readonly property bool panelShown: !focusMode && (panelFloats ? panelOverlayOpen : inspectorVisible)
+    readonly property bool sidebarShown: !chromeHidden && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
+    readonly property bool panelShown: !chromeHidden && (panelFloats ? panelOverlayOpen : inspectorVisible)
     onSidebarFloatsChanged: sidebarOverlayOpen = false
     onPanelFloatsChanged: panelOverlayOpen = false
     function toggleSidebar() {
@@ -388,6 +399,17 @@ ApplicationWindow {
         }
     }
 
+    StatsPopover {
+        id: statsPopover
+        ui: theme
+        host: window
+        current: window.current
+        pane: window.activePane
+        anchorRight: window.width - theme.gap8
+        anchorBottom: window.height - (statusBar.visible ? statusBar.height : 0)
+        onClosed: window.focusEditor()
+    }
+
     Toast {
         id: toast
         ui: theme
@@ -481,7 +503,8 @@ ApplicationWindow {
                     objectName: "topBar"
                     ui: theme
                     workspace: window.workspace
-                    visible: !window.focusMode
+                    visible: !window.chromeHidden
+                    opacity: window.chromeOpacity
                     Layout.fillWidth: true
                     Layout.preferredHeight: implicitHeight
                     sidebarOpen: window.sidebarShown
@@ -497,7 +520,7 @@ ApplicationWindow {
                     onOpenNoteMenu: actionsMenu.popup(noteMenuAnchor, noteMenuAnchor.width - actionsMenu.width, noteMenuAnchor.height)
                     onCloseTab: function(index) { window.closingAll = false; window.requestTabClose(index); }
                 }
-                Rectangle { visible: tabStrip.visible; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
+                Rectangle { visible: tabStrip.visible; opacity: window.chromeOpacity; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.hairline }
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -515,7 +538,7 @@ ApplicationWindow {
                             ui: theme
                             tabIndex: index
                             chromeHidden: window.focusMode
-                            typewriter: window.typewriterMode
+                            typewriter: window.typewriterMode || window.focusMode
                             visible: workspace.activeIndex === index
                             onCloseReady: window.finishTabClose(index)
                         }
@@ -524,7 +547,8 @@ ApplicationWindow {
                 StatusBar {
                     id: statusBar
                     objectName: "statusBar"
-                    visible: !window.focusMode
+                    visible: !window.chromeHidden
+                    opacity: window.chromeOpacity
                     Layout.fillWidth: true
                     ui: theme
                     current: window.current
@@ -535,6 +559,8 @@ ApplicationWindow {
                     typewriter: window.typewriterMode
                     saveFailed: !!(pane && pane.saveFailed)
                     onRetrySave: window.current.save()
+                    goals: statsPopover
+                    onWordsClicked: statsPopover.opened ? statsPopover.close() : statsPopover.open()
                     onLinksClicked: window.showInspector()
                     onFolderClicked: folderPath => { window.showSidebar(); sidebar.revealFolder(folderPath); }
                 }
@@ -596,6 +622,7 @@ ApplicationWindow {
             library: window.library
             current: window.current
             visible: window.sidebarShown
+            opacity: window.chromeOpacity
             z: window.sidebarFloats ? 11 : 0
             anchors.left: parent.left
             anchors.top: parent.top
@@ -631,6 +658,7 @@ ApplicationWindow {
             folderPath: window.workspace.folderPath
             // Docked beside the editor, or floating over it in a narrow window.
             visible: window.panelShown
+            opacity: window.chromeOpacity
             z: window.panelFloats ? 11 : 0
             anchors.right: parent.right
             anchors.top: parent.top

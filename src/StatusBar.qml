@@ -22,9 +22,11 @@ Rectangle {
     property string viewMode: "live"
     property bool typewriter: false
     property bool saveFailed: false
+    property var goals: null          // the stats popover: goal progress for the ring
     signal folderClicked(string folderPath)
     signal linksClicked()
     signal retrySave()
+    signal wordsClicked()
 
     implicitHeight: ui.statusHeight
     color: ui.page
@@ -153,8 +155,26 @@ Rectangle {
         }
         Separator { visible: bar.library !== null && bar.current && bar.current.fileUrl.toString() !== "" }
 
+        StatsPopover.GoalRing {
+            objectName: "statusGoalRing"
+            ui: bar.ui
+            visible: !!bar.goals && bar.goals.goalTarget > 0
+            Layout.alignment: Qt.AlignVCenter
+            progress: bar.goals ? bar.goals.progress : 0
+            ToolTip.visible: wordsMouse.containsMouse && visible
+            ToolTip.delay: 450
+            ToolTip.text: bar.goals ? qsTr("%1 words toward your goal").arg(bar.goals.goalText) : ""
+        }
         Item12 {
             objectName: "wordCountLabel"
+            color: wordsMouse.containsMouse ? bar.ui.text : bar.ui.muted
+            MouseArea {
+                id: wordsMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: bar.wordsClicked()
+            }
             text: bar.selectedWords > 0
                 ? qsTr("%1 of %Ln words", "", bar.wordCount).arg(bar.selectedWords.toLocaleString(Qt.locale(), 'f', 0))
                 : qsTr("%Ln words", "", bar.wordCount)

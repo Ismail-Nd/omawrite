@@ -15,6 +15,8 @@
         <file alias="TabStrip.qml">TabStrip.qml</file>
         <file>StatusBar.qml</file>
         <file>Toast.qml</file>
+        <file>StatsPopover.qml</file>
+        <file>FocusOverlay.qml</file>
         <file>CommandRegistry.qml</file>
         <file>icons/chevron-left.svg</file>
         <file>icons/more.svg</file>

@@ -1862,6 +1862,18 @@ Item {
             }
         }
 
+        // Focus mode's dimming and goal HUD, drawn over the text (W2-G).
+        FocusOverlay {
+            anchors.fill: editorFlick
+            ui: win.ui
+            pane: win
+            editor: editor
+            flick: editorFlick
+            document: backend
+            host: win.hostWindow
+            active: win.chromeHidden
+        }
+
         FontPicker {
             id: fontPicker
             objectName: "fontPicker"
