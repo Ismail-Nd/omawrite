@@ -13,6 +13,17 @@ Rectangle {
     // A search hit: select `length` characters at `position`, in a new tab
     // when `newTab` (W2-D's SearchView).
     signal openMatch(url url, int position, int length, bool newTab)
+    property bool noteListOpen: false
+    signal toggleNoteList()
+    // Ctrl+K belongs to insert-link in the editor. Claim it locally for search
+    // only while a sidebar child owns the keyboard.
+    function searchKey(event) {
+        return hasFolder && event.key === Qt.Key_K && event.modifiers === Qt.ControlModifier;
+    }
+    Keys.onShortcutOverride: event => { if (searchKey(event)) event.accepted = true; }
+    Keys.onPressed: event => {
+        if (searchKey(event)) { event.accepted = true; focusSearch(); }
+    }
     signal chooseFolder()
     signal createRequested(bool directory)
     signal moveRequested(string source, string destination)
@@ -294,7 +305,7 @@ Rectangle {
                     spacing: ui.s(6)
                     Rectangle {
                         Layout.preferredWidth: ui.s(24); Layout.preferredHeight: ui.s(24)
-                        color: ui.rest; radius: ui.radiusThumb
+                        color: ui.rest; radius: ui.gap8
                         Label {
                             anchors.centerIn: parent
                             text: (workspace.folderName || "O").slice(0,1).toUpperCase()
@@ -334,9 +345,57 @@ Rectangle {
                 onClicked: sidebar.createRequested(false)
             }
             SideButton {
-                visible: sidebar.hasFolder
-                iconName: "search"; tooltip: qsTr("Search notes · Ctrl+Shift+F")
-                onClicked: sidebar.focusSearch()
+                objectName: "noteListToggle"
+                visible: sidebar.hasFolder && sidebar.library !== null
+                iconName: "list"
+                checkedLook: sidebar.noteListOpen
+                tooltip: checkedLook ? qsTr("Hide note list") : qsTr("Show note list")
+                onClicked: sidebar.toggleNoteList()
+            }
+        }
+        // Activating the field hands typing to the full SearchView, including
+        // its operator, regular-expression and case-sensitive controls.
+        AbstractButton {
+            id: searchBox
+            objectName: "sidebarSearchBox"
+            visible: sidebar.hasFolder && !sidebar.searching
+            Layout.fillWidth: true
+            Layout.leftMargin: ui.gap8
+            Layout.rightMargin: ui.gap8
+            Layout.preferredHeight: ui.s(30)
+            Layout.bottomMargin: ui.gap4
+            hoverEnabled: true
+            padding: ui.gap8
+            Accessible.name: qsTr("Search notes")
+            ToolTip.visible: hovered
+            ToolTip.delay: 450
+            ToolTip.text: qsTr("Search notes · Ctrl+Shift+F")
+            onClicked: sidebar.focusSearch()
+            background: Rectangle {
+                color: searchBox.hovered ? ui.hoverStrong : ui.chip
+                radius: ui.gap8
+                border.color: searchBox.visualFocus ? ui.accent : ui.islandBorder
+            }
+            contentItem: RowLayout {
+                spacing: ui.gap6
+                OutlineIcon { name: "search"; color: ui.muted; implicitWidth: ui.iconSize; implicitHeight: ui.iconSize }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Search notes")
+                    font.family: ui.uiFont
+                    font.pixelSize: ui.small
+                    color: ui.muted
+                    elide: Text.ElideRight
+                }
+                Label {
+                    text: "Ctrl K"
+                    leftPadding: ui.gap4; rightPadding: ui.gap4
+                    topPadding: ui.gap2; bottomPadding: ui.gap2
+                    font.family: ui.systemFont || "monospace"
+                    font.pixelSize: ui.caption
+                    color: ui.muted
+                    background: Rectangle { radius: ui.gap4; color: ui.rest }
+                }
             }
         }
         SidebarTabs {
