@@ -95,6 +95,15 @@ Word count and reading time notify via `wordCountChanged()`, character count and
 
 Use `radius: backend.themeRadius` (int, default 0, themeRadiusChanged), `color: backend.themeColors.red || backend.themeAccent` (map, themeColorsChanged) and `text: translator.language` (string, changed). The translator watches the Omarchy language and reads `:/i18n/<code>.json`. Flat English keys map to translated strings or plural objects such as `{"one":"%n note","other":"%n notes"}`. Use `qsTr("%n notes", "", count)`.
 
+For chrome that follows only the desktop scale, bind to `backend.desktopTextScale` (real, `textScaleChanged`). Use `backend.textScale` for the editor including zoom.
+
+Set `OMAWRITE_NOTES_FOLDER` to an existing local directory for a session-only root in the app or CLI. An offscreen capture uses `OMARCHY_LOOK_SIZE` (for example `1200x800`), ignores maximized state and leaves saved geometry and note history alone. Example with a sample folder:
+
+```sh
+OMAWRITE_NOTES_FOLDER=/tmp/sample-notes OMARCHY_LOOK_SIZE=1200x800 \
+  OMARCHY_LOOK_KEYS=Ctrl+P OMARCHY_LOOK_SCREENSHOT=/tmp/notes.png ./build/omawrite
+```
+
 ## Requests from UI
 
 ### From the UI agent (2026-12-17)
