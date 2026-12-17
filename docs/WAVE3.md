@@ -1,0 +1,143 @@
+# Redesign wave 3: a look of its own, themes, covers, and the remaining Obsidian features
+
+Waves 1 and 2 are merged (`docs/WAVE1.md`, `docs/WAVE2.md`, spec `docs/research/redesign-spec.md`). The owner
+reviewed them and said: **it looks too much like Obsidian. Make Omawrite's own layout and styling.** Their
+references are in `docs/research/refs-v2/` (untracked, read them as images):
+
+1. `1-appearance-settings.png` — an Appearance page:
+   - System / Dark / Light;
+   - a colour preset;
+   - accent swatches;
+   - **sidebar styles** (Classic, Nightly, Daylight, Aurora, Liftoff: generated art behind the sidebar head);
+   - Hue / Saturation / Lightness sliders that tint the window.
+2. `2-floating-pill-bars.png` — floating, rounded control pills:
+   - a centred control pill over a wide "now playing" pill;
+   - small pill cards under it (`NEW` `POST` mono kind tags, a round swatch, a title, a muted handle, an `↗`);
+   - one dark and one light variant with soft gradient fills.
+3. `3-glass-sidebar-over-wallpaper.png` — a translucent, blurred sidebar over the desktop wallpaper, and an
+   opaque editor island beside it. Group headers have chevrons, and the search field shows a `⌘K` cap.
+4. `4-three-column-super-notes.png` — three columns:
+   - a nav column with an uppercase `TAGS … EDIT` label;
+   - a note list of title + 2-line excerpt cards;
+   - the document;
+   - a tidy `⋯` menu with check states;
+   - breadcrumbs in the footer.
+
+They also want:
+- **themes beyond "follow the system"**;
+- an **interface text size** setting;
+- a **transparent window background**;
+- **a gradient or image header (cover) per note** that can be customised: gradient stops, **noise/grain**, **blur**.
+
+## The direction: "Islands on a desk" (every package follows this)
+
+Omawrite stops being one flat Obsidian-like surface. It becomes **floating islands on a desk**. The work at the
+front stays as calm and monochrome as before.
+
+- **Desk** (the window background):
+  - In opaque mode, the theme background tinted by Hue/Saturation/Lightness, with optional fine grain.
+  - In transparent mode, the window colour has alpha (the Window `color` is transparent), so Hyprland's blur
+    shows the wallpaper through it, as in ref 3.
+- **Islands:**
+  - The sidebar, the note list (optional) and the document are separate rounded panels, 8 px apart and 8 px
+    from the window edge.
+  - Radius 12, scaled. Omarchy's square-corner rule no longer applies inside the window; islands are rounded.
+  - A 1 px hairline border `ink(0.08)`.
+  - The sidebar island may be translucent (fill alpha follows the transparency setting). The document island
+    stays close to opaque so text is always readable.
+- **No full-width top bar.**
+  - Tabs live in the document island's own slim header (32 px), as rounded "pill" tabs.
+  - The vault switcher and a search field with a `Ctrl K` cap head the sidebar island, with the chosen sidebar
+    art behind them.
+- **The floating dock** replaces the status bar and the mode switch. It is a pill floating 16 px above the
+  bottom of the document island, centred, radius = its height / 2, using the island fill with a soft shadow.
+  - It holds:
+    - `Live · Source · Read` as icon toggles;
+    - the word count with the goal ring (click: stats);
+    - focus;
+    - outline / links / info toggles for the right island;
+    - `⋯`.
+  - It fades to 0 while typing and comes back on mouse move or when typing stops (1.2 s).
+  - Breadcrumbs and save state sit as small muted text at the dock's left.
+- **Connections strip**: at the end of every note, linked-from and outgoing notes show as a wrapping row of
+  small **pill cards** (ref 2's lower row):
+  - a round swatch of that note's cover (or a monogram);
+  - a mono uppercase kind tag (`LINKED` `MENTION` `OUT`);
+  - the title;
+  - the folder, muted;
+  - `↗`.
+  
+  The right island (wave 2's RightPanel) stays, but is hidden by default.
+- **Covers**: a note can have a cover band at the top of the document island, flush with its rounded top
+  corners, 180 px at text scale 1.
+  - The title sits on the cover's bottom edge, with the property chips below the title.
+  - A cover can be a gradient (linear, radial, or a 4-point mesh), an image (vault-relative), or a generated
+    preset (Aurora, Dusk, Paper, Liftoff, Nightly, Ember, Glacier, Moss).
+  - Grain (0–1) and blur (0–40 px) can be set. The theme's accent or the hue can be used as a stop.
+  - It is stored in front matter, so it stays plain Markdown and other apps ignore it:
+    `cover: preset:aurora` | `cover: gradient(linear, 135, #1e2a4a, #6b4bd6)` | `cover: attachments/x.jpg`,
+    `cover-grain: 0.25`, `cover-blur: 12`, `cover-y: 0.5`.
+- **Type:**
+  - The chrome uses the desktop's sans (ref 3 and 4 use a sans UI). Mono is kept for kind tags, key caps,
+    counts and meta.
+  - The document font setting is unchanged.
+- **Motion:** islands and the dock animate with 150–200 ms OutCubic. Nothing bounces.
+- **Light themes:** the same islands, a paper desk, soft shadows instead of borders where the border would be
+  lost.
+
+Done means a screenshot that could not be mistaken for Obsidian:
+- rounded islands on a desk, translucent when asked;
+- a cover on the note;
+- a floating dock, pill tabs, and a pill-card connections strip.
+
+## Packages and ownership
+
+| WP | Scope | Owner files (only you edit these) |
+|---|---|---|
+| W3-A Islands layout + dock | The layout above: desk, islands, pill tabs in the document island, sidebar island head, floating dock replacing StatusBar and the mode switch, right island hidden by default, the optional note-list column (title + 2-line excerpt cards, off by default, toggled from the sidebar head) | `src/Main.qml` (layout), `src/TabStrip.qml`, `src/StatusBar.qml` → new `src/FloatingDock.qml`, new `src/Island.qml`, new `src/NoteListColumn.qml`, layout tokens in `src/UiTokens.qml` |
+| W3-B Themes + Appearance | Built-in themes besides "System (Omarchy)": Ink, Paper, Dusk, Moss, Ember, Glacier, and Graphite, a light/dark pair each where it makes sense. Mode System/Dark/Light; accent swatches; Hue/Saturation/Lightness tint; **interface text size** (separate from the document size); **window transparency** 0–100 % (and grain on the desk); **sidebar style art** (Classic, Nightly, Daylight, Aurora, Liftoff; generated in QML/shaders, no stock images); Restore defaults. "System" keeps following the Omarchy theme live as today. | new `src/themestore.cpp/.h` (or `src/ThemeStore.qml`), new `src/themes/*.json`, new `src/SidebarArt.qml`, the Appearance page in `src/SettingsSheet.qml`, colour tokens in `src/UiTokens.qml`, `src/systemtheme.cpp/.h` |
+| W3-C Covers + connections strip | Cover band, cover picker popover (presets grid, gradient stops editor, image pick/paste, grain and blur sliders, reposition by dragging), front-matter read/write through W2-B's frontmatter writer, cover in Read mode and hover preview, cover swatch API for others. The connections strip of pill cards at the end of the note. | new `src/NoteCover.qml`, new `src/CoverPicker.qml`, new `src/coverrenderer.cpp/.h` (gradient + grain + blur to a cached image), new `src/ConnectionsStrip.qml`, new `src/PillCard.qml` |
+| W3-D Graph | Global graph tab (`Ctrl+G`) + local graph in the right island; force layout on a thread; filters, groups, forces card; nodes use cover swatches. Styled as islands, not like Obsidian. | new `src/graphmodel.cpp/.h`, `src/graphlayout.cpp/.h`, `src/graphitem.cpp/.h`, `src/GraphView.qml` |
+| W3-E Maths + diagrams | KaTeX maths and Mermaid diagrams rendered to cached SVG (optional QtWebEngine offscreen, or a bundled JS engine; degrade to the source block when unavailable), shown in Live via overlays and in Read | new `src/renderservice.cpp/.h`, new `src/render/` (vendored KaTeX/Mermaid with licences), `pkgbuild/PKGBUILD` optdepends |
+| W3-F Embeds, tables, composer | `![[note]]`, `![[note#heading]]`, `![[note^block]]` as embedded cards in Live and Read; a table editor (Tab/Enter, add row/col, auto-align); note composer (extract selection to a new note with a link, merge notes) | new `src/EmbedView.qml`, new `src/tableeditor.cpp/.h`, new `src/notecomposer.cpp/.h`, the embed layer in `src/DocumentPane.qml` |
+| W3-G Panes + snapshots | Split the document island right/down (each pane its own island with its own small dock), pinned and stacked tabs, saved workspaces; periodic snapshots with a history sheet (diff + restore) | new `src/PaneContainer.qml`, `src/workspace.cpp/.h`, new `src/snapshots.cpp/.h`, new `src/SnapshotSheet.qml` |
+
+**Order inside the wave:** W3-A and W3-B define the look that everyone else uses.
+- Others build their components self-contained, using `UiTokens` names (`ui.islandRadius`, `ui.islandFill`,
+  `ui.pillHeight`…) as W3-A/W3-B announce them under Requests.
+- Until a token exists, use a local fallback with the same name, so nothing waits.
+- W3-A and W3-B post their token names in Requests within their first commit.
+
+## Rules (same as wave 2, plus two)
+
+- Edit only your files. Shared files, with tiny edits that are re-read first and committed at once:
+  - `src/Main.qml` (W3-A owns its layout; others only mount a Loader or instance);
+  - `src/DocumentPane.qml` (add a hook or layer, never restructure);
+  - `src/CommandRegistry.qml`, `src/NotesSidebar.qml`, `src/RightPanel.qml`, `src/ReadView.qml`,
+    `src/resources.qrc`, `omawrite.pro`, `tests/tests.pro`, `src/main.cpp`, `tests/tst_omawrite.cpp` (only your
+    own test functions), `src/i18n/*.json`.
+- Anything else you need in a file you don't own: write it under **Requests**, naming the owner.
+- Translations:
+  - never hand-edit `en.json`; run `python3 scripts/i18n-extract.py`;
+  - add Danish for your strings to `da.json` with a small load-merge-write script;
+  - commit both with your change.
+- Never `git add -A`, `git stash`, `git reset`, `git checkout -- …`, rebase, or reformat others' files.
+  - Stage your own paths only (`git add -p` for shared files).
+  - Run commits through **bash**, not zsh (zsh's `$VAR:x` modifiers once emptied files in a commit).
+  - Seven agents share this index, so check `git diff --cached` before every commit.
+- Build in your own directories: `build-w3a/` and `build-w3a-tests/` (etc.), mirroring `bin/build` and `bin/test`.
+  If the build breaks in a file you don't own, wait a minute and rebuild.
+- **Screenshots: isolate every config directory.** This machine sets `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and
+  `XDG_STATE_HOME`, so a temporary `HOME` alone still reads and writes the user's real settings. Always run:
+  `HOME=$T XDG_CONFIG_HOME=$T/.config XDG_DATA_HOME=$T/.local/share XDG_STATE_HOME=$T/.local/state XDG_CACHE_HOME=$T/.cache OMAWRITE_NOTES_FOLDER=$T/lib omarchy agent look app --size 1400x900 [--theme catppuccin-latte] [--language da] [--keys "…"] --out x.png -- ./build-w3x/omawrite $T/lib/Note.md`
+  with `T=/home/ismail/Work/omawrite/artifacts/w3x` (not /tmp, which a reboot cleared mid-wave-2).
+  Never run the app directly. Never touch the user's real notes (`~/Downloads/Documents`) or config.
+- Look at your work in dark, `catppuccin-latte` and Danish, and open the PNGs to judge them yourself.
+  Compare against the refs.
+- Commit small and often, with short imperative messages, ending each with
+  `Co-Authored-By: Codex Astra <noreply@openai.com>`.
+- Keep the build warning-free and the whole suite green (`bin/test` passes 186/186 at the start of wave 3).
+
+## Requests
+
+(Append here: `- [to W3-x from W3-y] what you need`. Owners reply inline with `→ done in <sha>` or a note.)
