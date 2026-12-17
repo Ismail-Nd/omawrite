@@ -579,7 +579,8 @@ Item {
         for (let i = 0; i < library.templates.count; ++i) {
             const note = library.templates.get(i);
             rows.push({ title: note.fileName.slice(0, -3), detail: note.folder, icon: "file",
-                        path: note.path, preview: note.snippet });
+                        path: note.path, preview: create ? note.snippet :
+                            library.expandedTemplate(note.path, backend.fileName.replace(/\.md$/i, "")).text });
         }
         showPopoverRows(rows);
     }
@@ -607,6 +608,7 @@ Item {
             popoverQuery = typed.slice(1);
             const q = popoverQuery;
             const rows = slashItems
+                .filter(item => item.id !== "template" || (library && library.templates.count > 0))
                 .map(function(item) {
                     const score = Math.max(fuzzyScore(item.title, q), fuzzyScore(item.keys, q));
                     return { item: item, score: score };
@@ -1751,6 +1753,11 @@ Item {
                 // positionAt() snaps to the nearest caret, even past the end of a
                 // line, so only count a character the pointer is inside: the one
                 // on either side of that caret, whichever way the text runs.
+                function linkUrlUnder(x, y) {
+                    const position = linkPositionUnder(x, y);
+                    return position < 0 ? "" : backend.linkUrlAt(position);
+                }
+
                 function linkPositionUnder(x, y) {
                     var caret = positionAt(x, y);
                     for (var position = Math.max(0, caret - 1);

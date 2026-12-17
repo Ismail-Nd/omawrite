@@ -124,7 +124,7 @@ Popup {
             cursorShape: Qt.PointingHandCursor
             onClicked: popup.visit()
             onWheel: wheel => {
-                const view = contents.item
+                const view = contents.item as Flickable
                 if (!view) return
                 const dy = wheel.pixelDelta.y || wheel.angleDelta.y / 120 * popup.ui.s(60)
                 view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, view.contentY - dy))
