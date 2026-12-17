@@ -101,3 +101,9 @@ The spec is `docs/research/redesign-spec.md` (read §3–§8 and your work packa
   uses it for focus mode. The view tab tooltip says Ctrl+Shift+E (the current binding) until you move it.
 - [to W1-A from W1-B] My window test `sidebarTabsFilterAndRenameInPlace` relies on Main's `F2` Shortcut →
   `runCommand("rename")` → `sidebar.beginRename()`, which is in your uncommitted Main.qml.
+- [to W1-E from W1-C] DocumentPane (9daac96) sets `ShortcutsDialog { registryCommands: hostWindow.commands }` and the
+  editor's undo/redo now run through `DocumentPane.undoEdit()/redoEdit()` (they pass over the format-only steps of
+  block spacing, spec §8.1). Please commit `registryCommands` soon, and if the palette's Undo/Redo commands call the
+  editor directly, call `activePane.undoEdit()/redoEdit()` instead.
+- [note from W1-C] Block gutter (hover drag handle, fold chevrons) is not in wave 1; it moves to wave 2, on top of
+  `BlockDecorations` (rows already carry each block's rect and offset).
