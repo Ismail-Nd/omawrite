@@ -11,6 +11,10 @@ class Workspace : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int activeIndex READ activeIndex WRITE setActiveIndex NOTIFY activeChanged)
     Q_PROPERTY(Backend *activeBackend READ activeBackend NOTIFY activeChanged)
+    Q_PROPERTY(QVariantList panes READ panes NOTIFY panesChanged)
+    Q_PROPERTY(int activePane READ activePane NOTIFY activeChanged)
+    Q_PROPERTY(QVariant paneTree READ paneTree NOTIFY panesChanged)
+    Q_PROPERTY(QStringList workspaceNames READ workspaceNames NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl folder READ folder WRITE setFolder NOTIFY folderChanged)
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QString folderPath READ folderPath NOTIFY folderChanged)
@@ -23,13 +27,26 @@ class Workspace : public QAbstractListModel {
     Q_PROPERTY(QString dailyTemplate READ dailyTemplate WRITE setDailyTemplate NOTIFY templateSettingsChanged)
   public:
     explicit Workspace(Backend *initial);
-    enum { DocumentRole = Qt::UserRole + 1, TitleRole, DirtyRole };
+    enum { DocumentRole = Qt::UserRole + 1, TitleRole, DirtyRole, PaneRole, PinnedRole };
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     int activeIndex() const { return m_active; }
     Backend *activeBackend() const;
     void setActiveIndex(int index);
+    QVariantList panes() const;
+    int activePane() const;
+    QVariant paneTree() const { return m_tree.toVariant(); }
+    Q_INVOKABLE void splitPane(bool down);
+    Q_INVOKABLE void resizeSplit(const QString &branch, double ratio);
+    Q_INVOKABLE void focusPane(int pane);
+    Q_INVOKABLE void moveTab(int row, int pane);
+    Q_INVOKABLE void closePane(int pane);
+    Q_INVOKABLE void togglePin(int row);
+    Q_INVOKABLE void toggleStacked();
+    QStringList workspaceNames() const;
+    Q_INVOKABLE bool saveWorkspace(QString name, const QVariantMap &sidebar);
+    Q_INVOKABLE QVariantMap loadWorkspace(const QString &name);
     static QUrl configuredFolder();
     QUrl folder() const { return m_folder; }
     QString folderName() const;
@@ -70,6 +87,8 @@ class Workspace : public QAbstractListModel {
     Q_INVOKABLE bool moveBookmark(int index, int target, const QString &placement);
     void updateBookmarkPaths(const QString &from, const QString &to, bool unpinOnly = false);
   signals:
+    void panesChanged();
+    void layoutsChanged();
     void bookmarksChanged();
     void bookmarkError(const QString &message);
     void templateSettingsChanged();
@@ -80,12 +99,25 @@ class Workspace : public QAbstractListModel {
     void statusChanged();
 
   private:
-    void append(Backend *document, const QUrl &url = {});
+    void append(Backend *document, const QUrl &url = {}, int pane = 0);
+    void createTab(const QUrl &url, int pane);
+    void syncEditors(Backend *source, bool saved);
+    void repairPanes();
+    struct Pane {
+        int active = -1;
+        bool stacked = false;
+    };
+    QList<Pane> m_panes{Pane{}};
+    QJsonValue m_tree = 0;
+    bool m_syncing = false;
+    QJsonObject m_layouts;
     void scan(const QString &path, int depth);
     void error(const QString &message);
     struct Tab {
         Backend *document;
         QUrl pending;
+        int pane = 0;
+        bool pinned = false;
     };
     QList<Tab> m_tabs;
     int m_active = -1;

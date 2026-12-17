@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QTextDocument>
+#include <QScopedValueRollback>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -33,6 +34,10 @@ QVariant Workspace::data(const QModelIndex &index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_tabs.size())
         return {};
     auto *b = m_tabs.at(index.row()).document;
+    if (role == PaneRole)
+        return m_tabs.at(index.row()).pane;
+    if (role == PinnedRole)
+        return m_tabs.at(index.row()).pinned;
     if (role == DocumentRole)
         return QVariant::fromValue(b);
     if (role == TitleRole)
@@ -42,7 +47,8 @@ QVariant Workspace::data(const QModelIndex &index, int role) const {
     return {};
 }
 QHash<int, QByteArray> Workspace::roleNames() const {
-    return {{DocumentRole, "document"}, {TitleRole, "tabTitle"}, {DirtyRole, "dirty"}};
+    return {{DocumentRole, "document"}, {TitleRole, "tabTitle"}, {DirtyRole, "dirty"},
+            {PaneRole, "paneId"}, {PinnedRole, "pinned"}};
 }
 Backend *Workspace::activeBackend() const {
     return m_active >= 0 && m_active < m_tabs.size() ? m_tabs.at(m_active).document : nullptr;
@@ -51,12 +57,15 @@ void Workspace::setActiveIndex(int index) {
     if (index < 0 || index >= m_tabs.size() || m_active == index)
         return;
     m_active = index;
+    m_panes[activePane()].active = index;
+    emit panesChanged();
     emit activeChanged();
 }
-void Workspace::append(Backend *document, const QUrl &url) {
+void Workspace::append(Backend *document, const QUrl &url, int pane) {
     const int row = m_tabs.size();
     beginInsertRows({}, row, row);
-    m_tabs.append({document, url});
+    m_tabs.append({document, url, pane});
+    m_panes[pane].active = row;
     endInsertRows();
     const auto changed = [this, document] {
         for (int i = 0; i < m_tabs.size(); ++i)
@@ -68,11 +77,15 @@ void Workspace::append(Backend *document, const QUrl &url) {
     connect(document, &Backend::fileUrlChanged, this, changed);
     connect(document, &Backend::modifiedChanged, this, changed);
     connect(document, &Backend::saveSucceeded, this, [this, document] {
+        syncEditors(document, true);
         Snapshots(folderPath(), document->fileUrl().toLocalFile()).capture(document->currentDocumentText());
     });
     setActiveIndex(row);
 }
 void Workspace::newTab(const QUrl &url) {
+    createTab(url, activePane());
+}
+void Workspace::createTab(const QUrl &url, int pane) {
     auto *b = new Backend(this);
     if (auto *initial = qobject_cast<Backend *>(parent())) {
         b->setDarkMode(initial->darkMode());
@@ -91,7 +104,7 @@ void Workspace::newTab(const QUrl &url) {
                 [initial, b] { initial->setEditorFont(b->editorFont()); });
         b->setParentWindow(initial->parentWindow());
     }
-    append(b, url);
+    append(b, url, pane);
 }
 void Workspace::openFile(const QUrl &url) {
     if (!url.isLocalFile())
@@ -100,7 +113,7 @@ void Workspace::openFile(const QUrl &url) {
     for (int i = 0; i < m_tabs.size(); ++i) {
         const auto candidate =
             m_tabs[i].pending.isEmpty() ? m_tabs[i].document->fileUrl() : m_tabs[i].pending;
-        if (candidate.isLocalFile() &&
+        if (m_tabs[i].pane == activePane() && candidate.isLocalFile() &&
             QFileInfo(candidate.toLocalFile()).absoluteFilePath() == path) {
             setActiveIndex(i);
             return;
@@ -111,6 +124,13 @@ void Workspace::openFile(const QUrl &url) {
 void Workspace::documentReady(int index) {
     if (index < 0 || index >= m_tabs.size())
         return;
+    auto *editor = documentAt(index);
+    if (editor->m_document) {
+        connect(editor->m_document, &QTextDocument::contentsChanged, this, [this, editor] {
+            if (!editor->m_loading && !editor->m_formattingTypography)
+                syncEditors(editor, false);
+        });
+    }
     const QUrl pending = m_tabs[index].pending;
     m_tabs[index].pending = QUrl();
     if (!pending.isEmpty()) {
@@ -120,6 +140,12 @@ void Workspace::documentReady(int index) {
             return;
         }
         b->openOrStartFile(pending);
+        for (const auto &tab : std::as_const(m_tabs)) {
+            if (tab.document != b && tab.document->fileUrl() == pending && tab.document->modified()) {
+                syncEditors(tab.document, false);
+                break;
+            }
+        }
     }
 }
 void Workspace::removeTab(int row) {
@@ -127,17 +153,28 @@ void Workspace::removeTab(int row) {
         return;
     auto *b = m_tabs[row].document;
     b->discardRecovery();
+    b->m_autoSaveTimer.stop();
+    b->unwatchFiles();
+    disconnect(b, nullptr, this, nullptr);
+    if (b->m_document)
+        disconnect(b->m_document, nullptr, this, nullptr);
     beginRemoveRows({}, row, row);
     m_tabs.removeAt(row);
+    for (auto &pane : m_panes) {
+        if (pane.active == row)
+            pane.active = -1;
+        else if (pane.active > row)
+            --pane.active;
+    }
+    if (m_active > row)
+        --m_active;
+    else if (m_active == row)
+        m_active = -1;
     endRemoveRows();
     // The first backend owns the workspace and must live as long as the window.
     if (b != parent())
         b->deleteLater();
-    if (m_active > row)
-        --m_active;
-    else if (m_active >= m_tabs.size())
-        m_active = m_tabs.size() - 1;
-    emit activeChanged();
+    repairPanes();
 }
 QString Workspace::folderName() const { return QFileInfo(m_folder.toLocalFile()).fileName(); }
 QUrl Workspace::configuredFolder() {
@@ -160,6 +197,8 @@ void Workspace::setFolder(const QUrl &url) {
     m_settingsKey = "notes/" + QString::fromLatin1(
         QCryptographicHash::hash(folderPath().toUtf8(), QCryptographicHash::Sha256).toHex()) + "/";
     QSettings settings;
+    m_layouts = QJsonDocument::fromJson(settings.value(m_settingsKey + "layouts").toByteArray()).object();
+    emit layoutsChanged();
     m_templateFolder = settings.value(m_settingsKey + "templateFolder", "Templates").toString();
     m_dailyFolder = settings.value(m_settingsKey + "dailyFolder", "Daily").toString();
     m_dailyFormat = settings.value(m_settingsKey + "dailyFormat", "YYYY-MM-DD").toString();
@@ -631,4 +670,240 @@ void Workspace::copySnapshot(const QString &id) const {
     const auto text = Snapshots(folderPath(), activeBackend()->fileUrl().toLocalFile()).read(id);
     if (text)
         QGuiApplication::clipboard()->setText(*text);
+}
+
+// The list model keeps one stable editor per tab. A leaf in the binary split
+// tree indexes m_panes, whose selection is a row in the global model.
+namespace {
+QJsonValue changeLeaf(QJsonValue node, int pane, QJsonValue replacement) {
+    if (node.isDouble()) {
+        const int id = node.toInt();
+        if (id == pane)
+            return replacement;
+        return replacement.isNull() && id > pane ? id - 1 : id;
+    }
+    auto branch = node.toObject();
+    auto a = changeLeaf(branch["a"], pane, replacement);
+    auto b = changeLeaf(branch["b"], pane, replacement);
+    if (a.isNull() || b.isNull())
+        return a.isNull() ? b : a;
+    branch["a"] = a;
+    branch["b"] = b;
+    return branch;
+}
+
+QJsonValue resized(QJsonValue node, QStringView path, double ratio) {
+    if (!node.isObject())
+        return node;
+    auto split = node.toObject();
+    if (path.isEmpty())
+        split["ratio"] = ratio;
+    else if (path.front() == 'a' || path.front() == 'b') {
+        const QString key(path.front());
+        split[key] = resized(split[key], path.mid(1), ratio);
+    }
+    return split;
+}
+}
+
+int Workspace::activePane() const {
+    return activeBackend() ? m_tabs.at(m_active).pane : 0;
+}
+
+QVariantList Workspace::panes() const {
+    QVariantList result;
+    for (int i = 0; i < m_panes.size(); ++i) {
+        QVariantList rows;
+        for (bool pinned : {true, false})
+            for (int j = 0; j < m_tabs.size(); ++j)
+                if (m_tabs[j].pane == i && m_tabs[j].pinned == pinned)
+                    rows.append(j);
+        result.append(QVariantMap{{"tabs", rows}, {"active", m_panes[i].active},
+                                  {"stacked", m_panes[i].stacked}});
+    }
+    return result;
+}
+
+void Workspace::splitPane(bool down) {
+    if (!activeBackend() || m_panes.size() >= 16)
+        return;
+    const int pane = activePane(), next = m_panes.size();
+    const auto tab = m_tabs.at(m_active);
+    m_tree = changeLeaf(m_tree, pane, QJsonObject{{"a", pane}, {"b", next}, {"down", down}, {"ratio", 0.5}});
+    m_panes.append(Pane{});
+    createTab(tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending, next);
+}
+
+void Workspace::resizeSplit(const QString &branch, double ratio) {
+    if (!qIsFinite(ratio))
+        return;
+    m_tree = resized(m_tree, branch, qBound(0.1, ratio, 0.9));
+    emit panesChanged();
+}
+
+void Workspace::focusPane(int pane) {
+    if (pane >= 0 && pane < m_panes.size())
+        setActiveIndex(m_panes.at(pane).active);
+}
+
+void Workspace::repairPanes() {
+    for (int i = m_panes.size() - 1; i >= 0; --i) {
+        int &selected = m_panes[i].active;
+        if (selected >= 0 && selected < m_tabs.size() && m_tabs[selected].pane == i)
+            continue;
+        selected = -1;
+        for (int j = 0; j < m_tabs.size(); ++j)
+            if (m_tabs[j].pane == i)
+                selected = j;
+        if (selected < 0 && m_panes.size() > 1) {
+            m_tree = changeLeaf(m_tree, i, QJsonValue::Null);
+            m_panes.removeAt(i);
+            for (auto &tab : m_tabs)
+                if (tab.pane > i)
+                    --tab.pane;
+        }
+    }
+    if (m_active < 0)
+        m_active = m_panes.first().active;
+    if (m_active >= 0)
+        m_panes[activePane()].active = m_active;
+    if (!m_tabs.isEmpty())
+        emit dataChanged(index(0), index(rowCount() - 1), {PaneRole});
+    emit panesChanged();
+    emit activeChanged();
+}
+
+void Workspace::moveTab(int row, int pane) {
+    if (row < 0 || row >= rowCount() || pane < 0 || pane >= m_panes.size())
+        return;
+    m_tabs[row].pane = pane;
+    m_active = row;
+    repairPanes();
+}
+
+void Workspace::closePane(int pane) {
+    if (pane < 0 || pane >= m_panes.size() || m_panes.size() == 1)
+        return;
+    // Keep unique tabs (including unnamed drafts) in the adjacent pane.
+    const int destination = pane == 0 ? 1 : pane - 1;
+    m_active = m_panes[destination].active;
+    for (auto &tab : m_tabs)
+        if (tab.pane == pane)
+            tab.pane = destination;
+    repairPanes();
+}
+
+void Workspace::togglePin(int row) {
+    if (row < 0 || row >= rowCount())
+        return;
+    m_tabs[row].pinned = !m_tabs[row].pinned;
+    emit dataChanged(index(row), index(row), {PinnedRole});
+    emit panesChanged();
+}
+
+void Workspace::toggleStacked() {
+    auto &pane = m_panes[activePane()];
+    pane.stacked = !pane.stacked;
+    emit panesChanged();
+}
+
+void Workspace::syncEditors(Backend *source, bool saved) {
+    if (m_syncing || !source->fileUrl().isLocalFile() || !source->m_document)
+        return;
+    QScopedValueRollback guard(m_syncing, true);
+    for (const auto &tab : std::as_const(m_tabs)) {
+        auto *peer = tab.document;
+        if (peer == source || !peer->m_document || peer->fileUrl() != source->fileUrl())
+            continue;
+        // Replace only the changed range so the other caret stays put.
+        const auto text = source->currentDocumentText(), old = peer->currentDocumentText();
+        if (old != text) {
+            int start = 0, a = old.size(), b = text.size();
+            while (start < a && start < b && old[start] == text[start])
+                ++start;
+            while (a > start && b > start && old[a - 1] == text[b - 1]) {
+                --a;
+                --b;
+            }
+            peer->replaceRange(start, a, text.mid(start, b - start));
+            peer->m_wordsFromEdit = false;
+        }
+        if (saved) {
+            peer->setKnownFileContents(source->m_lastKnownFileContents, true);
+            peer->m_autoSaveTimer.stop();
+            peer->m_autoSaveSuspended = false;
+            peer->setModified(false);
+            peer->clearRecovery();
+            peer->watchCurrentFile();
+            peer->setStatus(source->status());
+        }
+    }
+}
+
+QStringList Workspace::workspaceNames() const {
+    return m_layouts.keys();
+}
+
+bool Workspace::saveWorkspace(QString name, const QVariantMap &sidebar) {
+    name = name.trimmed();
+    if (name.isEmpty() || m_settingsKey.isEmpty())
+        return false;
+    QJsonArray tabs, stacked;
+    for (const auto &pane : std::as_const(m_panes))
+        stacked.append(pane.stacked);
+    for (int i = 0; i < rowCount(); ++i) {
+        const auto &tab = m_tabs.at(i);
+        const auto url = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
+        if (url.isLocalFile())
+            tabs.append(QJsonObject{{"path", url.toLocalFile()}, {"pane", tab.pane}, {"pin", tab.pinned},
+                                    {"selected", m_panes.at(tab.pane).active == i}});
+    }
+    m_layouts[name] = QJsonObject{{"tabs", tabs}, {"tree", m_tree}, {"stacked", stacked},
+                                 {"focus", activePane()}, {"sidebar", QJsonObject::fromVariantMap(sidebar)}};
+    QSettings settings;
+    settings.setValue(m_settingsKey + "layouts", QJsonDocument(m_layouts).toJson(QJsonDocument::Compact));
+    settings.sync();
+    emit layoutsChanged();
+    return settings.status() == QSettings::NoError;
+}
+
+QVariantMap Workspace::loadWorkspace(const QString &name) {
+    const auto layout = m_layouts.value(name).toObject();
+    const auto stacked = layout["stacked"].toArray();
+    if (stacked.isEmpty() || stacked.size() > 16)
+        return {};
+    // Never discard unsaved work, including a recovery draft.
+    for (const auto &tab : std::as_const(m_tabs))
+        if (tab.document->modified())
+            return {};
+    while (rowCount())
+        removeTab(rowCount() - 1);
+    m_panes.clear();
+    m_tree = layout["tree"];
+    for (const auto flag : stacked)
+        m_panes.append(Pane{-1, flag.toBool()});
+    QMap<int, int> selected;
+    for (const auto value : layout["tabs"].toArray()) {
+        const auto item = value.toObject();
+        const int pane = item["pane"].toInt();
+        const auto path = item["path"].toString();
+        if (pane < 0 || pane >= m_panes.size() || !QFileInfo(path).isFile())
+            continue;
+        createTab(QUrl::fromLocalFile(path), pane);
+        if (item["pin"].toBool())
+            togglePin(m_active);
+        if (item["selected"].toBool())
+            selected.insert(pane, m_active);
+    }
+    for (int i = 0; i < m_panes.size(); ++i) {
+        if (m_panes[i].active < 0)
+            createTab({}, i);
+        if (selected.contains(i))
+            m_panes[i].active = selected[i];
+    }
+    focusPane(layout["focus"].toInt());
+    emit panesChanged();
+    auto state = layout["sidebar"].toObject().toVariantMap();
+    state["loaded"] = true;
+    return state;
 }
