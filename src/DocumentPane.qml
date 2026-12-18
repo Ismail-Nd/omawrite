@@ -47,7 +47,8 @@ Item {
     // Typewriter scrolling keeps the caret's line at the middle of the view.
     property bool typewriter: false
     signal closeReady()
-    onVisibleChanged: if (visible) Qt.callLater(focusEditor)
+    // A deferred focus request can steal the next shortcut from the sidebar.
+    onVisibleChanged: if (visible) focusEditor()
     onTypewriterChanged: if (typewriter) Qt.callLater(editorFlick.ensureCursorVisible)
 
     function focusEditor() { if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
