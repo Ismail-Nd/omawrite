@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>Omawrite</title>
-  <desc>A white line follows the edge of a dark page into a swallow’s wing. Its far wing fades above the back, beneath lavender and cream layers.</desc>
+  <desc>A solid white swallow grows from the rounded corner of a dark page; its far wing fades above the back, beneath lavender and cream layers.</desc>
   <defs>
     <clipPath id="tile">
       <rect width="512" height="512" rx="138"/>
@@ -14,9 +14,7 @@
     <path fill="#ffe9a7" d="M0 0H512V215H0Z"/>
     <path fill="#9984f6" d="M0 171Q0 68 102 78L417 109Q512 118 512 213V350H0Z"/>
     <path fill="#0c0c12" d="M0 310Q0 215 95 204L408 168Q512 156 512 260V512H0Z"/>
-    <g fill="none" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
-      <path stroke="url(#wing)" d="M235 305Q279 244 348 214Q344 268 296 316"/>
-      <path stroke="#fff" d="M23.75 236Q47.5 209.5 95 204C190 193 245 348 343 292Q401 259 445 310C373 290 361 410 122 423Q209 386 209 346Q130 298 95 204"/>
-    </g>
+    <path fill="url(#wing)" d="M235 305Q279 244 348 214Q344 268 296 316Z"/>
+    <path fill="#fff" d="M95 204C190 193 245 348 343 292Q401 259 445 310C373 290 361 410 122 423Q209 386 209 346Q130 298 95 204Z"/>
   </g>
 </svg>
