@@ -112,11 +112,13 @@ Item {
         visible: coverBand.editable && (hover.hovered || coverBand.repositioning)
         Action {
             visible: !coverBand.repositioning
+            objectName: "removeCover"
             text: qsTr("Remove")
             onClicked: coverBand.save({})
         }
         Action {
             id: move
+            objectName: "repositionCover"
             checkable: true
             text: checked ? qsTr("Drag to reposition · Cancel") : qsTr("Reposition")
             onCheckedChanged: if (checked) coverBand.offset = coverBand.cover["cover-y"] ?? .5
@@ -124,6 +126,7 @@ Item {
         }
         Action {
             visible: !coverBand.repositioning
+            objectName: "changeCover"
             text: qsTr("Change cover")
             onClicked: coverBand.choose()
         }

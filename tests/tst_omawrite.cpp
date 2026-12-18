@@ -2204,6 +2204,190 @@ private slots:
         QVERIFY(cycle.contains("Hidden turn"));
     }
 
+    void roundTripsCoverProperties() {
+        CoverRenderer covers;
+        const QString header = "---\ntags: [walk]\ncover: gradient(linear, 135, #1e2a4a, #6b4bd6)\n---\n";
+        auto values = covers.parse(header);
+        QCOMPARE(values.value("cover").toString(), QString("gradient(linear, 135, #1e2a4a, #6b4bd6)"));
+        values["cover-grain"] = .25;
+        values["cover-blur"] = 12;
+        values["cover-y"] = .75;
+        const auto updated = covers.change(header, values).value("replacement").toString();
+        const auto result = covers.parse(updated);
+        QCOMPARE(result.value("cover"), values.value("cover"));
+        for (const auto key : {"cover-grain", "cover-blur", "cover-y"})
+            QCOMPARE(result.value(key).toDouble(), values.value(key).toDouble());
+        QCOMPARE(covers.change(updated, {}).value("replacement").toString(), QString("---\ntags: [walk]\n---\n"));
+    }
+
+    void rendersDeterministicCovers() {
+        for (const auto spec : {"preset:aurora", "gradient(mesh, 42, accent, hue, #abcdef, #765432)",
+                                "gradient(radial, 20, #000000, #ffffff)", "gradient(linear, 15, hue, accent)"}) {
+            QVariantMap data{{"cover", spec}, {"cover-grain", .35}, {"cover-blur", 8}};
+            const QSize size(123, 45);
+            const auto image = CoverRenderer::render(data, size);
+            QCOMPARE(image.size(), size);
+            QCOMPARE(image, CoverRenderer::render(data, size));
+            QVERIFY(image != CoverRenderer::render(data, size, 19));
+            data["cover-blur"] = 0;
+            QVERIFY(image != CoverRenderer::render(data, size));
+        }
+    }
+
+    void importsCoverImagesInsideVault() {
+        QTemporaryDir vault, outside;
+        QImage photo(40, 40, QImage::Format_RGB32);
+        photo.fill(Qt::red);
+        CoverRenderer covers;
+        const auto add = [&](const QString &path) {
+            return covers.importImage(vault.path(), "media/images", QUrl::fromLocalFile(path));
+        };
+        QVERIFY(photo.save(outside.filePath("photo.png")));
+        QVERIFY(add(outside.filePath("photo.png")).isEmpty());
+        QVERIFY(QFile::link(outside.filePath("photo.png"), vault.filePath("link.png")));
+        QVERIFY(add(vault.filePath("link.png")).isEmpty());
+        QVERIFY(photo.save(vault.filePath("local.png")));
+        const auto picked = add(vault.filePath("local.png"));
+        QGuiApplication::clipboard()->setImage(photo);
+        const auto pasted = covers.importImage(vault.path(), "media/images", {});
+        QGuiApplication::clipboard()->clear();
+        for (const auto &path : {picked, pasted}) {
+            QVERIFY(path.startsWith("media/images/"));
+            QCOMPARE(QImage(vault.filePath(path)).pixelColor(0, 0), QColor(Qt::red));
+        }
+    }
+
+    void editsCoverInOneUndoStep() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Home.md");
+        const QString original = "A short walk.\n";
+        writeFile(path, original.toUtf8());
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        auto *band = findInWindow<QQuickItem *>(notes.pane(), "noteCover");
+        QVERIFY(band && !band->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(band, "choose"));
+        auto *picker = findInWindow<QObject *>(notes.window, "coverPicker");
+        QTRY_VERIFY(picker && picker->property("opened").toBool());
+        auto *preset = sheetItem(picker, "preset-ember");
+        auto *apply = sheetItem(picker, "applyCover");
+        QVERIFY(preset && apply);
+        clickItem(notes.window, preset);
+        picker->setProperty("grain", .37);
+        picker->setProperty("blur", 9);
+        QTRY_VERIFY(band->isVisible());
+        const auto text = [&] { return notes.editor()->property("text").toString(); };
+        QCOMPARE(text(), original);
+        clickItem(notes.window, apply);
+        QTRY_VERIFY(text().contains("preset:ember"));
+        QVERIFY(text().contains("cover-grain: 0.37") && text().contains("cover-blur: 9"));
+        QMetaObject::invokeMethod(notes.editor(), "undo");
+        QTRY_COMPARE(text(), original);
+        QTRY_VERIFY(!band->isVisible());
+        QMetaObject::invokeMethod(notes.editor(), "redo");
+        QTRY_VERIFY(band->isVisible());
+        const auto middle = band->mapToScene(band->boundingRect().center()).toPoint();
+        QTest::mouseMove(notes.window, middle);
+        auto *move = findInWindow<QQuickItem *>(band, "repositionCover");
+        QTRY_VERIFY(move && move->isVisible());
+        clickItem(notes.window, move);
+        QTRY_VERIFY(band->property("repositioning").toBool());
+        QTest::mousePress(notes.window, Qt::LeftButton, {}, middle);
+        QTest::mouseMove(notes.window, middle - QPoint(0, 30));
+        QTest::mouseRelease(notes.window, Qt::LeftButton, {}, middle - QPoint(0, 30));
+        QTRY_VERIFY(CoverRenderer().parse(text()).value("cover-y").toDouble() > .5);
+        auto *remove = findInWindow<QQuickItem *>(band, "removeCover");
+        QTRY_VERIFY(remove && remove->isVisible());
+        clickItem(notes.window, remove);
+        QTRY_COMPARE(text(), original);
+        QVERIFY(!band->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void previewsGradientAndPastedCoverWithoutEditing() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Home.md");
+        writeFile(path, "---\ncover: preset:moss\n---\nA walk.\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        const auto original = notes.editor()->property("text");
+        auto *band = findInWindow<QQuickItem *>(notes.pane(), "noteCover");
+        QVERIFY(band && band->isVisible());
+        QTest::mouseMove(notes.window, band->mapToScene(band->boundingRect().center()).toPoint());
+        auto *change = findInWindow<QQuickItem *>(band, "changeCover");
+        QTRY_VERIFY(change && change->isVisible());
+        clickItem(notes.window, change);
+        auto *picker = findInWindow<QObject *>(notes.window, "coverPicker");
+        QTRY_VERIFY(picker && picker->property("opened").toBool());
+        const auto draft = [&] { return qjsEngine(band)->toScriptValue(band->property("shown")).property("cover").toString(); };
+        for (const auto &value : {"gradient", "radial", "mesh", "image"}) {
+            // Switching picker modes relays out the controls on the next frame.
+            QSignalSpy frame(notes.window, &QQuickWindow::frameSwapped);
+            notes.window->update();
+            QVERIFY(frame.wait());
+            auto *segment = sheetItem(picker, QString("segment:") + value);
+            QVERIFY(segment && segment->isVisible());
+            clickItem(notes.window, segment);
+            if (QString(value) == "radial" || QString(value) == "mesh")
+                QVERIFY2(draft().startsWith(QString("gradient(") + value), qPrintable(draft()));
+        }
+        QImage image(40, 40, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QGuiApplication::clipboard()->setImage(image);
+        QTest::keyClick(notes.window, Qt::Key_V, Qt::ControlModifier);
+        QGuiApplication::clipboard()->clear();
+        QTRY_VERIFY(draft().startsWith("attachments/"));
+        QVERIFY(QFileInfo::exists(dir.filePath(draft())));
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_COMPARE(draft(), QString("preset:moss"));
+        QCOMPARE(notes.editor()->property("text"), original);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void navigatesConnectionCards_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("live") << QString("live");
+        QTest::newRow("read") << QString("read");
+    }
+
+    void navigatesConnectionCards() {
+        QFETCH(QString, mode);
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Basecamp.md");
+        const auto destination = dir.filePath("Lake.md");
+        writeFile(path, "---\ncover: preset:dusk\n---\n[[Lake]]\n");
+        writeFile(destination, "---\ncover: preset:moss\n---\nBoat trip\n");
+        writeFile(dir.filePath("Plan.md"), "Return to [[Basecamp]].\n");
+        writeFile(dir.filePath("Gear.md"), "Leave at Basecamp.\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(destination) && notes.open(path));
+        notes.window->setProperty("viewMode", mode);
+        QTRY_COMPARE(notes.library->noteCount(), 4);
+        auto *root = mode == "live" ? notes.pane() : findInWindow<QQuickItem *>(notes.pane(), "readView");
+        QVERIFY(root);
+        auto *cover = findInWindow<QQuickItem *>(root, mode == "live" ? "noteCover" : "readCover");
+        QTRY_VERIFY(cover && cover->isVisible());
+        const auto card = [&](const QString &kind) { return findInWindow<QQuickItem *>(root, "connection-" + kind); };
+        for (const auto &kind : {"linked", "mention", "out"})
+            QTRY_VERIFY(card(kind) && card(kind)->isVisible());
+        QCOMPARE(card("linked")->property("note").toMap().value("title").toString(), QString("Plan"));
+        QCOMPARE(card("mention")->property("note").toMap().value("title").toString(), QString("Gear"));
+        const auto center = [&] { return card("out")->mapToScene(card("out")->boundingRect().center()).toPoint(); };
+        QTest::mouseMove(notes.window, center());
+        auto *preview = findInWindow<QObject *>(notes.window, "hoverPreview");
+        QTRY_VERIFY(preview && preview->property("opened").toBool());
+        QCOMPARE(preview->property("path").toString(), destination);
+        auto *band = findInWindow<QQuickItem *>(notes.window, "previewCover");
+        QVERIFY(band && band->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        const int tabs = workspaceOf(notes)->rowCount();
+        const bool newTab = mode == "read";
+        QTest::mouseClick(notes.window, Qt::LeftButton, newTab ? Qt::ControlModifier : Qt::NoModifier, center());
+        QTRY_COMPARE(notes.currentPath(), destination);
+        QCOMPARE(workspaceOf(notes)->rowCount(), tabs + int(newTab));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void clicksReadTasksAndPreviewsLinks() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Page.md");
