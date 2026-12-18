@@ -49,7 +49,10 @@ Rectangle {
                                         card.note.position, point.modifiers, 400)
         onHoveredChanged: if (!hovered) card.host.pagePreview.leave(card)
     }
-    TapHandler { onTapped: point => card.visit(point.modifiers) }
+    MouseArea {
+        anchors.fill: parent
+        onClicked: mouse => card.visit(mouse.modifiers)
+    }
     RowLayout {
         id: content
         anchors.fill: parent
