@@ -4,6 +4,7 @@
 #include <QQuickTextDocument>
 #include <QTextLayout>
 #include <QFontMetricsF>
+#include <QFileInfo>
 #include <QRegularExpression>
 
 QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
@@ -41,7 +42,7 @@ QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QSt
     auto it = index.notes.constFind(path);
     if (it == index.notes.cend()) return {{"title", target}, {"missing", true}};
     const auto url = QUrl::fromLocalFile(path);
-    QVariantMap result{{"title", it->title}, {"url", url}, {"position", 0}};
+    QVariantMap result{{"title", QFileInfo(path).completeBaseName()}, {"path", path}, {"url", url}, {"position", 0}};
     if (url == origin && anchor.isEmpty()) {
         result["cycle"] = true;
         return result;
@@ -105,9 +106,16 @@ qreal EmbedLayout::top(QObject *document, int position) const {
     return doc->documentLayout()->blockBoundingRect(doc->findBlock(position)).top();
 }
 
-void EmbedLayout::space(QObject *document, const QVariantList &cards) {
+bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
     auto *doc = textDocument(document);
-    if (!doc) return;
+    if (!doc) return false;
+    if (cards.isEmpty() && spaced.isEmpty()) return false;
+    bool changed = false;
+    if (observed != doc) {
+        observed = doc;
+        connect(doc->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, &EmbedLayout::reflow);
+    }
     // Additional layout formats do not change text, undo history or the dirty
     // flag. They can be discarded by a highlight pass, so restore on reflow.
     constexpr int key = QTextFormat::UserProperty + 374;
@@ -132,6 +140,7 @@ void EmbedLayout::space(QObject *document, const QVariantList &cards) {
             next << block;
         }
         if (layout->formats() == formats) return;
+        changed = true;
         layout->setFormats(formats);
         doc->markContentsDirty(block.position(), block.length());
     };
@@ -144,4 +153,5 @@ void EmbedLayout::space(QObject *document, const QVariantList &cards) {
     }
     for (auto block : std::as_const(spaced)) setHeight(block, 0);
     spaced = next;
+    return changed;
 }

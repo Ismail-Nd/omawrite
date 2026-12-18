@@ -25,7 +25,7 @@ Flickable {
                                                Math.max(1, height * .7), formulae.revision)
     readonly property var renderPage: {
         return renderer.render(pane.library, compact ? preview.url : pane.backend.fileUrl,
-            formulaSource, {
+            compact ? formulaSource : embeds.masked, {
                 revision: revision, size: base, width: Math.round(body.width), maxHeight: Math.round(height * .7),
                 lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
                     && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),
@@ -110,6 +110,14 @@ Flickable {
             }
         }
     }
+    EmbedView {
+        id: embeds
+        pane: reader.pane
+        editor: body
+        reading: true
+        source: reader.compact ? "" : reader.formulaSource
+        rendered: reader.page.html
+    }
     TextEdit {
         id: body
         objectName: reader.compact ? "previewText" : "readText"
@@ -129,7 +137,7 @@ Flickable {
         color: reader.ui.text
         selectionColor: reader.pane.selectionFill
         selectedTextColor: reader.pane.selectionTextColor
-        text: reader.page.html
+        text: embeds.decorate(reader.page.html)
         function measure() { underlays.model = renderer.decorations(textDocument) }
         onTextChanged: Qt.callLater(measure)
         onContentSizeChanged: Qt.callLater(measure)

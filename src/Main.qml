@@ -179,6 +179,14 @@ ApplicationWindow {
     property var pendingJump: null
     // `length` > 0 also selects that many characters (a search hit), and
     // `newTab` opens the note in a tab of its own even when it is open.
+    function bufferFor(url) {
+        for (let i = 0; i < documents.count; ++i) {
+            const pane = documents.itemAt(i)
+            if (pane && pane.backend.fileUrl.toString() === url.toString())
+                return pane.textEdit.text
+        }
+        return null
+    }
     function openAt(url, position, length, newTab) {
         pendingJump = { url: url.toString(), position: position, length: length || 0 };
         if (newTab) workspace.newTab(url);

@@ -1,5 +1,7 @@
 #pragma once
 #include <QObject>
+#include <QPointer>
+#include <QTextDocument>
 #include <QVariantMap>
 #include <QUrl>
 #include <QTextBlock>
@@ -11,9 +13,13 @@ public:
     Q_INVOKABLE QVariantMap scan(const QString &source, bool reading) const;
     Q_INVOKABLE QVariantMap content(QObject *library, const QUrl &origin, const QString &target,
                                     const QString &anchor, const QVariant &buffer) const;
-    Q_INVOKABLE void space(QObject *document, const QVariantList &cards);
+    Q_INVOKABLE bool space(QObject *document, const QVariantList &cards);
     Q_INVOKABLE qreal top(QObject *document, int position) const;
 
+signals:
+    void reflow();
+
 private:
+    QPointer<QTextDocument> observed;
     QList<QTextBlock> spaced;
 };

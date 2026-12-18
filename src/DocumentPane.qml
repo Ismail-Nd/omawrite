@@ -1314,6 +1314,7 @@ Item {
                 width: editor.width
             }
 
+            EmbedView { id: liveEmbeds; pane: win; editor: win.textEdit }
             TablePill { id: tablePill; pane: win; viewport: editorFlick }
             ConnectionsStrip {
                 id: liveConnections
@@ -1336,6 +1337,7 @@ Item {
             TextEdit {
                 id: editor
                 objectName: "sourceEditor"
+                bottomPadding: liveEmbeds.padding
                 x: Math.round((editorFlick.width - width) / 2)
                 y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
                 readOnly: win.viewMode === "read"

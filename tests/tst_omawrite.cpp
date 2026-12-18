@@ -348,6 +348,41 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void showsEmbeddedSectionsInBothModes() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Journal.md"), ref = dir.filePath("Field.md");
+        writeFile(path, "Start\n\n![[Field#Morning]]\n\nEnd");
+        writeFile(ref, "# Morning\nFirst sighting ^bird\n# Evening\nLast");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->noteCount(), 2);
+        EmbedLayout layout;
+        auto lookup = [&](QString name, QString anchor = {}) {
+            return layout.content(notes.library, QUrl::fromLocalFile(path), name, anchor, {});
+        };
+        QVERIFY(lookup("Journal")["cycle"].toBool());
+        QVERIFY(lookup("Missing")["missing"].toBool());
+        QVERIFY(lookup("Field", "Gone")["missingAnchor"].toBool());
+        QCOMPARE(lookup("Field", "^bird")["text"].toString(), "First sighting");
+        auto *card = findInWindow<QQuickItem *>(notes.pane(), "liveEmbed");
+        QVERIFY(card);
+        QTRY_VERIFY(card->isVisible());
+        QTRY_VERIFY(card->property("note").toMap()["text"].toString().contains("First sighting"));
+        QVERIFY(!card->property("note").toMap()["text"].toString().contains("Last"));
+        editor->setProperty("cursorPosition", 10);
+        QTRY_VERIFY(!card->isVisible());
+        editor->setProperty("cursorPosition", 0);
+        QTRY_VERIFY(card->isVisible());
+        QVERIFY(!editor->property("canUndo").toBool());
+        notes.window->setProperty("viewMode", "read");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readEmbed"));
+        auto *read = findInWindow<QQuickItem *>(notes.pane(), "readEmbed");
+        QTRY_VERIFY(read->isVisible() && read->y() > 0);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void navigatesAndGrowsLiveTables() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Grid.md");
