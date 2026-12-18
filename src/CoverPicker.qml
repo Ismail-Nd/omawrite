@@ -90,7 +90,7 @@ Popup {
     }
     Shortcut {
         enabled: picker.visible && picker.mode === "image"
-        sequence: StandardKey.Paste
+        sequences: [StandardKey.Paste]
         onActivated: picker.importPhoto("")
     }
 
@@ -104,6 +104,7 @@ Popup {
     component Action: AbstractButton {
         id: action
         property bool chosen: false
+        property color swatch: "transparent"
         width: implicitContentWidth + picker.ui.gap16
         height: picker.ui.rowHeight
         Keys.onReturnPressed: click()
@@ -113,6 +114,16 @@ Popup {
             border.color: action.visualFocus ? picker.ui.text : "transparent"
         }
         contentItem: Caption {
+            leftPadding: action.swatch.a ? picker.ui.s(16) : 0
+            Rectangle {
+                visible: action.swatch.a > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: picker.ui.s(11)
+                height: width
+                radius: width / 2
+                color: action.swatch
+                border.color: picker.ui.outline
+            }
             text: action.text
             color: action.chosen ? picker.ui.accentForeground : picker.ui.text
             horizontalAlignment: Text.AlignHCenter
@@ -307,11 +318,13 @@ Popup {
                     width: parent.width
                     spacing: picker.ui.gap6
                     Action {
-                        text: "●  " + qsTr("Accent")
+                        text: qsTr("Accent")
+                        swatch: picker.ui.accent
                         onClicked: picker.setStop(picker.selectedStop, "accent")
                     }
                     Action {
-                        text: "●  " + qsTr("Hue")
+                        text: qsTr("Hue")
+                        swatch: Qt.hsla(((picker.band.hue % 360) + 360) % 360 / 360, 165/255, 147/255, 1)
                         onClicked: picker.setStop(picker.selectedStop, "hue")
                     }
                     Action {
