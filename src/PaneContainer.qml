@@ -211,6 +211,7 @@ Item {
         width: Math.min(root.ui.s(400), root.host.width - root.ui.gap24)
         padding: root.ui.gap16
         modal: true
+        Overlay.modal: Rectangle { color: root.ui.scrim }
         focus: true
         background: Island { ui: root.ui; color: ui.floating }
         onClosed: Qt.callLater(root.host.focusEditor)

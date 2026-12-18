@@ -288,6 +288,10 @@ private slots:
         QVERIFY(workspace->panes()[1].toMap()["activePinned"].toBool());
         QVERIFY(workspace->panes()[2].toMap()["stacked"].toBool());
         QTRY_COMPARE(notes.currentPath(), path);
+        workspace->closePane(2);
+        QCOMPARE(workspace->rowCount(), 2);
+        QCOMPARE(workspace->activePane(), 1);
+        QVERIFY(workspace->panes()[1].toMap()["activePinned"].toBool());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

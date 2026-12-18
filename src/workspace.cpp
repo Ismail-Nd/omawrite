@@ -788,10 +788,25 @@ void Workspace::closePane(int pane) {
     // Keep unique tabs (including unnamed drafts) in the adjacent pane.
     const int destination = pane == 0 ? 1 : pane - 1;
     m_active = m_panes[destination].active;
-    for (auto &tab : m_tabs)
-        if (tab.pane == pane)
-            tab.pane = destination;
+    // Splitting a saved note creates a second view. Closing that split
+    // should leave one tab, without dropping drafts or pinned views.
+    QSet<QUrl> open;
+    for (const auto &tab : std::as_const(m_tabs))
+        if (tab.pane == destination && !tab.document->modified())
+            open.insert(tab.document->fileUrl());
+    QList<int> redundant;
+    for (int row = rowCount() - 1; row >= 0; --row) {
+        auto &tab = m_tabs[row];
+        if (tab.pane != pane)
+            continue;
+        const auto url = tab.document->fileUrl();
+        if (!tab.pinned && !tab.document->modified() && url.isLocalFile() && open.contains(url))
+            redundant.append(row);
+        tab.pane = destination;
+    }
     repairPanes();
+    for (int row : redundant)
+        removeTab(row);
 }
 
 void Workspace::togglePin(int row) {
