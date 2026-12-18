@@ -1,7 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>Omawrite</title>
-  <desc>A dark page with a light rim, three lines of text and a blue text cursor after the last one.</desc>
-  <rect x="96" y="56" width="320" height="400" rx="72" fill="#1c1d24" stroke="#f2f2f2" stroke-opacity="0.22" stroke-width="16"/>
-  <path d="M176 168H336M176 256H304M176 344H240" fill="none" stroke="#f2f2f2" stroke-width="44" stroke-linecap="round"/>
-  <rect x="280" y="292" width="44" height="104" rx="22" fill="#7ba7f7"/>
+  <desc>A white swallow with a shaded far wing sweeps across an ink page layered over periwinkle and apricot pages.</desc>
+  <defs>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="128"/>
+    </clipPath>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="351" y1="184" x2="292" y2="312">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#171728"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="#171728" d="M0 0H512V512H0Z"/>
+    <path fill="#9188f8" d="M0 267V0H512V234Q512 116 398 130L90 168Q0 179 0 267Z"/>
+    <path fill="#ffcf97" d="M0 158V0H512V208Q512 114 418 103L116 64Q0 49 0 158Z"/>
+  </g>
+  <path fill="url(#wing)" d="M223 319Q268 231 356 185Q354 268 307 328Z"/>
+  <path fill="#ffffff" d="M77 201C189 224 245 309 322 288C364 276 391 233 443 288C389 278 369 315 325 343C269 381 221 368 114 440L184 360L64 379Q152 347 201 317Q164 252 77 201Z"/>
 </svg>
