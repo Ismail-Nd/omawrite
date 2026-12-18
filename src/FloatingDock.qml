@@ -347,7 +347,7 @@ Item {
             DockButton {
                 id: noteMenuButton
                 objectName: "noteMenuButton"
-                iconName: "more"
+                iconName: "settings"
                 tooltip: qsTr("Note menu")
                 onClicked: bar.openNoteMenu()
             }

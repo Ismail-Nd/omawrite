@@ -605,8 +605,9 @@ FocusScope {
             }
         }
 
-        Menu {
+        IslandMenu {
             id: sortMenu
+            ui: view.ui
             width: ui.s(200)
             Repeater {
                 model: [
@@ -614,7 +615,7 @@ FocusScope {
                     { id: "modified", title: qsTr("Last modified") },
                     { id: "title", title: qsTr("Title") }
                 ]
-                delegate: MenuItem {
+                delegate: IslandMenuItem {
                     required property var modelData
                     objectName: "searchSort:" + modelData.id
                     text: modelData.title

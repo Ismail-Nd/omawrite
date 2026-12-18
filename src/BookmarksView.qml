@@ -167,11 +167,12 @@ ColumnLayout {
             }
         }
     }
-    Menu {
+    IslandMenu {
         id: bookmarkMenu
+        ui: view.ui
         property int entry: -1
-        MenuItem { text: qsTr("Rename…"); onTriggered: Qt.callLater(function() { view.editing = bookmarkMenu.entry; }) }
-        MenuItem { text: qsTr("Remove bookmark"); onTriggered: view.workspace.removeBookmark(bookmarkMenu.entry) }
+        IslandMenuItem { iconName: "edit"; text: qsTr("Rename…"); onTriggered: Qt.callLater(function() { view.editing = bookmarkMenu.entry; }) }
+        IslandMenuItem { iconName: "trash"; text: qsTr("Remove bookmark"); onTriggered: view.workspace.removeBookmark(bookmarkMenu.entry) }
     }
     NoteDialog {
         id: groupName

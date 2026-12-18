@@ -185,19 +185,22 @@ Rectangle {
                                 color: strip.ui.text
                             }
                         }
-                        Menu {
+                        IslandMenu {
                             id: contextMenu
-                            MenuItem {
+                            ui: strip.ui
+                            IslandMenuItem {
+                                iconName: "pin"
                                 text: tab.pinned ? qsTr("Unpin tab") : qsTr("Pin tab")
                                 onTriggered: strip.workspace.togglePin(tab.index)
                             }
-                            MenuItem {
+                            IslandMenuItem {
                                 text: qsTr("Stack tabs")
                                 checkable: true
                                 checked: strip.pane.stacked
                                 onTriggered: strip.workspace.toggleStacked()
                             }
-                            MenuItem {
+                            IslandMenuItem {
+                                iconName: "close"
                                 text: qsTr("Close pane")
                                 enabled: strip.workspace.panes.length > 1
                                 onTriggered: strip.workspace.closePane(strip.paneIndex)
@@ -283,12 +286,14 @@ Rectangle {
             tooltip: qsTr("All tabs")
             onClicked: tabMenu.opened ? tabMenu.close() : tabMenu.popup(overflowButton, 0, overflowButton.height + strip.ui.gap4)
         }
-        Menu {
+        IslandMenu {
             id: tabMenu
+            ui: strip.ui
             objectName: "tabMenu"
             Instantiator {
                 model: strip.workspace
-                delegate: MenuItem {
+                delegate: IslandMenuItem {
+                    ui: strip.ui
                     required property int index
                     required property string tabTitle
                     required property bool dirty

@@ -144,7 +144,12 @@ ApplicationWindow {
     function revealFolder(path) { showSidebar(); sidebar.revealFolder(path); }
     function toggleStats() { statsPopover.opened ? statsPopover.close() : statsPopover.open(); }
     function showNoteMenu(anchor) {
-        actionsMenu.popup(anchor, anchor.width - actionsMenu.width, -actionsMenu.height - theme.gap8);
+        // Its height is only known once it is open, so it follows its own size up
+        // from the button rather than being placed once.
+        const p = anchor.mapToItem(actionsMenu.parent, anchor.width, 0);
+        actionsMenu.open();
+        actionsMenu.x = Qt.binding(() => Math.max(theme.gap8, p.x - actionsMenu.width));
+        actionsMenu.y = Qt.binding(() => Math.max(theme.gap8, p.y - actionsMenu.height - theme.gap12));
     }
     function closeTab(index) { closingAll = false; requestTabClose(index); }
     property bool closingAll: false
@@ -480,19 +485,32 @@ ApplicationWindow {
         bottomY: window.dockTop
     }
 
-    Menu {
+    component NoteMenuItem: IslandMenuItem {
+        required property string command
+        readonly property var entry: window.commands.find(c => c.id === command)
+        text: entry ? entry.title : ""
+        iconName: entry ? entry.icon || "" : ""
+        shortcut: entry && entry.keys && entry.keys.length ? entry.keys[0] : ""
+        enabled: !!entry && entry.enabled !== false
+        onTriggered: window.runCommand(command)
+    }
+    IslandMenu {
         id: actionsMenu
         objectName: "noteActions"
-        Repeater {
-            model: ["save", "save-as", "open", "rename", "pin", "export-html", "export-pdf", "palette", "shortcuts", "settings"]
-            delegate: MenuItem {
-                required property string modelData
-                readonly property var entry: window.commands.find(c => c.id === modelData)
-                text: entry.title
-                enabled: entry.enabled !== false
-                onTriggered: window.runCommand(modelData)
-            }
-        }
+        ui: theme
+        minimumWidth: theme.s(260)
+        NoteMenuItem { command: "save" }
+        NoteMenuItem { command: "save-as" }
+        NoteMenuItem { command: "open" }
+        NoteMenuItem { command: "rename" }
+        NoteMenuItem { command: "pin" }
+        IslandMenuSeparator { ui: theme }
+        NoteMenuItem { command: "export-html" }
+        NoteMenuItem { command: "export-pdf" }
+        IslandMenuSeparator { ui: theme }
+        NoteMenuItem { command: "palette" }
+        NoteMenuItem { command: "shortcuts" }
+        NoteMenuItem { command: "settings" }
     }
 
     SettingsSheet {

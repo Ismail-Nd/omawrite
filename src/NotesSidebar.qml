@@ -948,12 +948,15 @@ Rectangle {
         }
     }
 
-    Menu {
+    IslandMenu {
+
+        ui: sidebar.ui
         id: vaultMenu
         width: Math.max(sidebar.width, ui.s(260))
         Instantiator {
             model: sidebar.library ? sidebar.library.recentVaults : []
-            delegate: MenuItem {
+            delegate: IslandMenuItem {
+                ui: sidebar.ui
                 required property string modelData
                 text: modelData
                 enabled: modelData !== sidebar.workspace.folderPath
@@ -962,9 +965,10 @@ Rectangle {
             onObjectAdded: function(index, item) { vaultMenu.insertItem(index, item); }
             onObjectRemoved: function(index, item) { vaultMenu.removeItem(item); }
         }
-        MenuSeparator {}
-        MenuItem { text: qsTr("Open folder…"); onTriggered: sidebar.chooseFolder() }
-        MenuItem {
+        IslandMenuSeparator { ui: sidebar.ui }
+        IslandMenuItem { iconName: "folder-open"; text: qsTr("Open folder…"); onTriggered: sidebar.chooseFolder() }
+        IslandMenuItem {
+            iconName: "window"
             text: qsTr("Reveal in files")
             enabled: sidebar.library !== null
             onTriggered: sidebar.library.revealInFiles(sidebar.workspace.folderPath)
@@ -976,7 +980,8 @@ Rectangle {
         fileMenu.entry = entry;
         fileMenu.popup(anchor, px, py);
     }
-    Menu {
+    IslandMenu {
+        ui: sidebar.ui
         id: fileMenu
         property var entry: ({ path: "", name: "" })
         readonly property bool folder: entry.directory === true
@@ -990,19 +995,22 @@ Rectangle {
             actionDialog.initialText = mode === "rename" ? entry.name.replace(/\.md$/i, "") : "";
             actionDialog.open();
         }
-        MenuItem {
+        IslandMenuItem {
+            iconName: fileMenu.folder ? "file-plus" : "plus"
             text: fileMenu.folder ? qsTr("New note") : qsTr("Open in new tab")
             onTriggered: {
                 if (fileMenu.folder) fileMenu.ask("note");
                 else sidebar.workspace.newTab(fileMenu.entry.url);
             }
         }
-        MenuItem {
+        IslandMenuItem {
+            iconName: fileMenu.folder ? "folder-plus" : "folder"
             text: fileMenu.folder ? qsTr("New folder") : qsTr("Move to…")
             enabled: fileMenu.folder || fileMenu.note
             onTriggered: fileMenu.ask(fileMenu.folder ? "folder" : "move")
         }
-        MenuItem {
+        IslandMenuItem {
+            iconName: "edit"
             text: qsTr("Rename…")
             enabled: fileMenu.folder || fileMenu.note
             onTriggered: {
@@ -1019,9 +1027,10 @@ Rectangle {
                 fileMenu.ask("rename");
             }
         }
-        MenuItem {
+        IslandMenuItem {
             visible: fileMenu.note || fileMenu.folder
             height: visible ? implicitHeight : 0
+            iconName: "star"
             text: fileMenu.marked ? qsTr("Remove bookmark") : qsTr("Bookmark")
             onTriggered: {
                 if (fileMenu.note) sidebar.library.setPinned(fileMenu.entry.path, !fileMenu.marked);
@@ -1030,21 +1039,24 @@ Rectangle {
                     item => item.type === "folder" && item.absolutePath === fileMenu.entry.path));
             }
         }
-        MenuItem {
+        IslandMenuItem {
             visible: fileMenu.note
             height: visible ? implicitHeight : 0
+            iconName: "link"
             text: qsTr("Copy link")
             onTriggered: sidebar.library.copyLink(fileMenu.entry.path)
         }
-        MenuItem {
+        IslandMenuItem {
+            iconName: "window"
             text: qsTr("Reveal in files")
             onTriggered: sidebar.library.revealInFiles(fileMenu.entry.path)
         }
-        MenuSeparator {}
-        MenuItem {
+        IslandMenuSeparator { ui: sidebar.ui }
+        IslandMenuItem {
             enabled: fileMenu.folder || fileMenu.note
+            iconName: "trash"
             text: qsTr("Move to trash…")
-            palette.text: sidebar.ui.danger
+            danger: true
             onTriggered: {
                 trash.entry = fileMenu.entry;
                 // A folder always asks; a note only when Settings says so.

@@ -26,6 +26,9 @@
         <file>PaneContainer.qml</file>
         <file>SnapshotSheet.qml</file>
         <file>Island.qml</file>
+        <file>IslandMenu.qml</file>
+        <file>IslandMenuItem.qml</file>
+        <file>IslandMenuSeparator.qml</file>
         <file>NoteListColumn.qml</file>
         <file>FloatingDock.qml</file>
         <file>Toast.qml</file>
@@ -60,7 +63,6 @@
         <file alias="UnsavedChangesDialog.qml">UnsavedChangesDialog.qml</file>
         <file alias="ExternalChangeDialog.qml">ExternalChangeDialog.qml</file>
         <file alias="FontPicker.qml">FontPicker.qml</file>
-        <file alias="EditorPopover.qml">EditorPopover.qml</file>
         <file>EmbedView.qml</file>
         <file>ComposerDialog.qml</file>
         <file>SettingsSheet.qml</file>
@@ -69,6 +71,7 @@
         <file>SettingsSwitch.qml</file>
         <file>SettingsSegmented.qml</file>
         <file>SettingsField.qml</file>
+        <file alias="EditorPopover.qml">EditorPopover.qml</file>
         <file alias="SelectionToolbar.qml">SelectionToolbar.qml</file>
         <file alias="icons/callout-info.svg">icons/callout-info.svg</file>
         <file alias="icons/callout-check.svg">icons/callout-check.svg</file>
