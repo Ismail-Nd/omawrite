@@ -181,4 +181,87 @@ Item {
             }
         }
     }
+
+    function showHistory() { history.open(); }
+    function saveLayout() { saveDialog.open(); }
+    function loadLayout() { loadDialog.open(); }
+
+    SnapshotSheet { id: history; host: root.host; ui: root.ui }
+    NoteDialog {
+        id: saveDialog
+        parent: Overlay.overlay
+        ui: root.ui
+        containerWidth: root.host.width
+        containerHeight: root.host.height
+        title: qsTr("Save workspace")
+        hint: qsTr("Save the panes, file tabs and sidebars in this vault.")
+        acceptText: qsTr("Save")
+        onAcceptedText: name => {
+            const h = root.host;
+            if (!root.workspace.saveWorkspace(name, { sidebar: h.sidebarVisible, inspector: h.inspectorVisible,
+                                                      width: h.sidebarSize, list: h.noteListVisible }))
+                h.showToast(qsTr("Could not save workspace."));
+        }
+        onClosed: root.host.focusEditor()
+    }
+    Popup {
+        id: loadDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.ui.s(400), root.host.width - root.ui.gap24)
+        padding: root.ui.gap16
+        modal: true
+        focus: true
+        background: Island { ui: root.ui; color: ui.floating }
+        onClosed: Qt.callLater(root.host.focusEditor)
+        contentItem: Column {
+            spacing: root.ui.gap12
+            Label {
+                text: qsTr("Load workspace")
+                font.family: root.ui.uiFont
+                font.pixelSize: root.ui.title
+                font.weight: Font.DemiBold
+                color: root.ui.text
+            }
+            ListView {
+                width: parent.width
+                height: Math.min(contentHeight, root.host.height / 2)
+                clip: true
+                focus: true
+                model: root.workspace.workspaceNames
+                Keys.onReturnPressed: if (currentItem) currentItem.clicked()
+                delegate: ItemDelegate {
+                    required property string modelData
+                    width: ListView.view.width
+                    height: root.ui.tallRowHeight
+                    highlighted: ListView.isCurrentItem
+                    background: Rectangle {
+                        radius: root.ui.gap8
+                        color: parent.highlighted || parent.hovered ? root.ui.hover : "transparent"
+                    }
+                    contentItem: Label {
+                        text: parent.modelData
+                        textFormat: Text.PlainText
+                        color: root.ui.text
+                        font.family: root.ui.uiFont
+                        font.pixelSize: root.ui.body
+                        elide: Text.ElideRight
+                    }
+                    onClicked: {
+                        const state = root.workspace.loadWorkspace(modelData);
+                        loadDialog.close();
+                        const h = root.host;
+                        if (!state.loaded) {
+                            h.showToast(qsTr("Save your changes before loading a workspace."));
+                            return;
+                        }
+                        h.sidebarVisible = state.sidebar;
+                        h.inspectorVisible = state.inspector;
+                        h.sidebarSize = state.width;
+                        h.noteListVisible = state.list;
+                    }
+                }
+            }
+        }
+    }
 }
