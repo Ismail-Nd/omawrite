@@ -246,7 +246,7 @@ Item {
     // The keys this registry binds itself.
     Repeater {
         model: registry.hasHost ? registry.definitions.filter(function(d) {
-            return d.keys.length > 0 && (d.owner === "registry" || (d.owner === "main" && registry.bindMainKeys)
+            return registry.keysFor(d.id).length > 0 && (d.owner === "registry" || (d.owner === "main" && registry.bindMainKeys)
                                          || (d.owner === "pane" && registry.bindPaneKeys));
         }) : []
         delegate: Item {
