@@ -51,7 +51,20 @@ Item {
     onVisibleChanged: if (visible) focusEditor()
     onTypewriterChanged: if (typewriter) Qt.callLater(editorFlick.ensureCursorVisible)
 
-    function focusEditor() { if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
+    Loader {
+        id: graphLayer
+        anchors.fill: parent
+        z: 100
+        active: win.backend === win.hostWindow.graphDocument
+        onLoaded: if (win.visible) item.forceActiveFocus()
+        sourceComponent: GraphView {
+            ui: win.ui
+            library: win.library
+            path: win.hostWindow.graphPath
+            onActivated: (url, newTab) => newTab ? win.workspace.newTab(url) : win.workspace.openFile(url)
+        }
+    }
+    function focusEditor() { if (graphLayer.item) graphLayer.item.forceActiveFocus(); else if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
     function openFontPicker() { hostWindow.runCommand("font"); }
     function showShortcuts() { shortcutsDialog.open(); }
     // `length`, when given, selects that much from `position` (a search hit).
@@ -205,7 +218,9 @@ Item {
     // The matches stop following the field and the text while the bar is
     // closed, and a search still waiting for a pause is dropped on closing,
     // so opening the bar searches again for what the field holds.
+    function zoomGraph(factor) { graphLayer.item.zoomBy(factor); }
     function openSearch(withReplace) {
+        if (graphLayer.item) { graphLayer.item.filterNotes(); return; }
         searchOpen = true;
         if (withReplace && !editor.readOnly)
             replaceOpen = true;
@@ -295,7 +310,7 @@ Item {
 
     Shortcut {
         sequence: "Ctrl+G"
-        enabled: win.visible && win.searchOpen
+        enabled: win.visible && win.searchOpen && win.hostWindow.activePane === win
         onActivated: win.moveSearch(1)
     }
 
@@ -1342,7 +1357,7 @@ Item {
                 bottomPadding: liveEmbeds.padding + liveFormulae.padding
                 x: Math.round((editorFlick.width - width) / 2)
                 y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
-                readOnly: win.viewMode === "read"
+                readOnly: graphLayer.active || win.viewMode === "read"
                 width: win.editorWidth
                 height: Math.max(editorFlick.height - y - 96, implicitHeight + 20)
                 text: ""

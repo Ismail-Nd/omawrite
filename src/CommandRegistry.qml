@@ -67,6 +67,9 @@ Item {
     // palette (it only means something with the editor focused) while the
     // shortcuts sheet still lists it.
     readonly property var definitions: [
+        { id: "open-graph", group: "view", icon: "link", title: qsTr("Open graph"), keys: ["Ctrl+G"], owner: "registry",
+          enabled: hasFolder && library !== null && !(hasPane && host.activePane.searchOpen),
+          run: function() { registry.host.openGraph(); } },
         // NAVIGATION
         { id: "switch", group: "navigation", icon: "search", title: qsTr("Go to note"), keys: ["Ctrl+O"], owner: "pane",
           run: function() { registry.openPalette("notes"); } },

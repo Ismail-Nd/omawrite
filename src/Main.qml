@@ -17,6 +17,22 @@ ApplicationWindow {
     // The notes library, when the backend provides one: search, tags,
     // backlinks, pinned and recent notes. Everything works without it.
     readonly property var library: typeof notes !== "undefined" ? notes : null
+    property var graphDocument: null
+    property string graphPath: ""
+    readonly property bool graphActive: current === graphDocument
+    function openGraph() {
+        if (!graphActive && library.currentPath) graphPath = library.currentPath;
+        for (let i = 0; i < documents.count; ++i) {
+            const pane = documents.itemAt(i);
+            if (pane && pane.backend === graphDocument) {
+                workspace.activeIndex = i;
+                pane.focusEditor();
+                return;
+            }
+        }
+        workspace.newTab();
+        graphDocument = workspace.activeBackend;
+    }
     readonly property alias paneContainer: documents
     readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
     readonly property color pageColor: theme.background
@@ -53,6 +69,7 @@ ApplicationWindow {
     function rememberVisit() {
         if (!current || closingAll) return;
         const url = current.fileUrl.toString();
+        if (url) graphPath = decodeURIComponent(url.replace(/^file:\/\//, ""));
         if (!url || visits[visit] === url) return;
         visits = visits.slice(0, visit + 1).concat([url]).slice(-100);
         visit = visits.length - 1;
@@ -291,9 +308,9 @@ ApplicationWindow {
         case "font": settingsSheet.show("editor"); break;
         case "settings": settingsSheet.show(); break;
         case "appearance": settingsSheet.show("appearance"); break;
-        case "bigger": current.increaseTextSize(); break;
-        case "smaller": current.decreaseTextSize(); break;
-        case "reset-size": current.resetTextSize(); break;
+        case "bigger": if (graphActive) activePane.zoomGraph(1.25); else current.increaseTextSize(); break;
+        case "smaller": if (graphActive) activePane.zoomGraph(0.8); else current.decreaseTextSize(); break;
+        case "reset-size": if (graphActive) activePane.zoomGraph(0); else current.resetTextSize(); break;
         case "new-window": backend.newWindow(); break;
         case "shortcuts": if (activePane) activePane.showShortcuts(); break;
         case "quit": window.close(); break;

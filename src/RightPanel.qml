@@ -51,6 +51,7 @@ Rectangle {
     property bool propertiesOpen: true
     property bool fileOpen: true
     property bool statsOpen: true
+    property bool graphOpen: true
 
     // Unlinked mentions cost a pass over every note, so they are computed
     // only while their section is on screen.
@@ -911,6 +912,27 @@ Rectangle {
                             key: qsTr("Tasks")
                             value: panel.tasksTotal === 0 ? qsTr("None")
                                    : qsTr("%1 of %2 done").arg(panel.formatCount(panel.tasksDone)).arg(panel.formatCount(panel.tasksTotal))
+                        }
+                    }
+                    PanelSection {
+                        ui: panel.ui
+                        label: qsTr("Local graph")
+                        visible: panel.currentPath !== ""
+                        open: panel.graphOpen
+                        onToggled: panel.graphOpen = !panel.graphOpen
+                    }
+                    Loader {
+                        x: panel.ui.gap8
+                        width: parent.width - 2 * x
+                        height: active ? panel.ui.s(230) : 0
+                        active: panel.visible && panel.tab === "info" && panel.graphOpen
+                                && panel.currentPath !== "" && !!panel.library
+                        sourceComponent: GraphView {
+                            ui: panel.ui
+                            library: panel.library
+                            path: panel.currentPath
+                            local: true
+                            onActivated: (url, newTab) => panel.openAt(url, 0, newTab)
                         }
                     }
                 }

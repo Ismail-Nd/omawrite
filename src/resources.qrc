@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="UiTokens.qml">UiTokens.qml</file>
+        <file>GraphView.qml</file>
         <file>SidebarArt.qml</file>
         <file>FormulaView.qml</file>
         <file>themes/ink.json</file>
