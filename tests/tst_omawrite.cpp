@@ -1224,6 +1224,25 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void dockFitsNarrowSplitPanes() {
+        QTemporaryDir directory;
+        NotesWindow notes(directory.path());
+        QVERIFY(notes.ok);
+        notes.window->resize(900, 640);
+        workspaceOf(notes)->splitPane(false);
+        workspaceOf(notes)->focusPane(0);
+        workspaceOf(notes)->splitPane(false);
+        auto *dock = findInWindow<QQuickItem *>(notes.window, "statusBar");
+        QVERIFY(dock);
+        auto *live = findInWindow<QQuickItem *>(dock, "viewMode_live");
+        auto *menu = findInWindow<QQuickItem *>(dock, "noteMenuButton");
+        QVERIFY(live && menu);
+        QTRY_VERIFY(dock->width() > 0 && dock->width() < 350);
+        QTRY_VERIFY(live->mapToItem(dock, QPointF()).x() >= 0);
+        QTRY_VERIFY(menu->mapToItem(dock, QPointF(menu->width(), 0)).x() <= dock->width());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void dockTogglesRightIsland() {
         QTemporaryDir directory;
         writeFile(directory.filePath("Tabs.md"), "# Tabs\n\n## A section\n");

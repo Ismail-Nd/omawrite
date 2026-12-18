@@ -100,7 +100,10 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: bar.ui.gap16
         anchors.verticalCenter: parent.verticalCenter
-        width: bar.sideSpace
+        // Give Retry its own line when a split leaves no room beside the pill.
+        readonly property bool above: bar.saveFailed && bar.sideSpace < save.implicitWidth
+        anchors.verticalCenterOffset: above ? -(bar.height + bar.ui.gap4) : 0
+        width: above ? Math.max(0, bar.width - 2 * bar.ui.gap16) : bar.sideSpace
         height: bar.ui.rowHeight
         spacing: bar.ui.gap6
         visible: width >= bar.ui.s(64) || bar.saveFailed
@@ -235,7 +238,10 @@ Item {
         ui: bar.ui
         anchors.centerIn: parent
         height: bar.height
-        width: Math.min(bar.width - bar.ui.gap8, row.implicitWidth + 2 * bar.ui.gap8)
+        // A split can be narrower than the compact controls. Keep the hit
+        // targets and their background together inside this pane.
+        width: row.implicitWidth + 2 * bar.ui.gap8
+        scale: Math.min(1, Math.max(0, bar.width - bar.ui.gap8) / width)
         radius: height / 2
         shadow: bar.ui.shadowDock
         color: Qt.tint(bar.ui.islandFill, bar.ui.dark ? bar.ui.fill(0.06) : Qt.rgba(1, 1, 1, 0.5))
