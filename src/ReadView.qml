@@ -80,8 +80,9 @@ Flickable {
         compact: reader.compact
         width: reader.width
         cover: compact ? Covers.indexed(reader.pane.library, reader.preview.url) : reader.pane.coverData
-        title: (compact ? decodeURIComponent(reader.preview.url.toString().split("/").pop())
-                        : reader.pane.backend.fileName).replace(/\.md$/i, "")
+        title: !compact && reader.pane.bodyHasTitle ? ""
+            : (compact ? decodeURIComponent(reader.preview.url.toString().split("/").pop())
+                       : reader.pane.backend.fileName).replace(/\.md$/i, "")
     }
     Loader {
         id: properties

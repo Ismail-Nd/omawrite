@@ -16,6 +16,9 @@ Item {
     required property var ui
     property int tabIndex: 0
     property alias textEdit: editor
+    // A note that opens with its own H1 shows that heading, so a cover
+    // leaves its title off rather than print the name twice.
+    readonly property bool bodyHasTitle: /^\s*#[ \t]+\S/.test(editor.text.substr(yaml.header.length, 400))
     readonly property string viewMode: hostWindow.viewMode
     readonly property int cursorLine: decorations.location.y
     readonly property int cursorColumn: decorations.location.x
@@ -1318,7 +1321,7 @@ Item {
                 pane: win
                 editable: true
                 cover: win.viewMode === "live" ? win.coverData : ({})
-                title: win.backend.fileName.replace(/\.md$/i, "")
+                title: win.bodyHasTitle ? "" : win.backend.fileName.replace(/\.md$/i, "")
                 width: editorFlick.width
                 z: 3
             }
