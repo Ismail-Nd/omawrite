@@ -44,6 +44,7 @@ private:
     void parse();
     void request();
     void refresh();
+    bool m_unavailable = false;
     QString m_source, m_masked;
     QColor m_ink, m_accent, m_paper;
     QList<Snippet> m_items;

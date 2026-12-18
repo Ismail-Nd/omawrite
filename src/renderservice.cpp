@@ -1,11 +1,10 @@
 #include "renderservice.h"
-#include "markdownhighlighter.h"
 #include "markdownmetadata.h"
 
+#include <QFontMetricsF>
 #include <QAbstractTextDocumentLayout>
 #include <QApplicationStatic>
 #include <QTextDocument>
-#include <QTextCursor>
 #include <QCache>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -58,7 +57,7 @@ public:
         if (QFile::exists(path)) {
             QImageReader reader(path);
             const auto size = reader.size();
-            if (size.isValid()) return {QUrl::fromLocalFile(path), size, {}};
+            if (!size.isEmpty()) return {QUrl::fromLocalFile(path), size, {}};
         }
         if (!RenderService::available()) return {};
         if (process.state() == QProcess::NotRunning) {
@@ -85,7 +84,9 @@ public:
         QDir().mkpath(root);
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly) || file.write(svg) != svg.size() || !file.commit()) return {};
-        return {QUrl::fromLocalFile(path), QImageReader(path).size(), {}};
+        const auto size = QImageReader(path).size();
+        if (size.isEmpty()) return {};
+        return {QUrl::fromLocalFile(path), size, {}};
     }
 };
 
@@ -160,6 +161,7 @@ void RenderService::setSource(const QString &text) {
     m_debounce.stop();
     // The reader needs offsets immediately. Live waits until typing settles.
     if (!m_doc) parse();
+    else if (text.isEmpty() && !m_items.isEmpty()) m_debounce.start(0);
     else if (!m_items.isEmpty() || text.contains('$') || text.contains("mermaid", Qt::CaseInsensitive))
         m_debounce.start(160);
     emit sourceChanged();
@@ -201,16 +203,21 @@ void RenderService::parse() {
 
 void RenderService::request() {
     if (m_doc) parse();
-    if (!m_items.isEmpty() && available()) {
-        disconnect(queue, nullptr, this, nullptr);
+    m_unavailable = !m_items.isEmpty() && !available();
+    if (queue.exists()) disconnect(queue, nullptr, this, nullptr);
+    if (!m_items.isEmpty() && !m_unavailable) {
         connect(queue, &Queue::finished, this, [this](const QByteArray &key) {
+            bool matched = false;
             for (auto &item : m_items) {
                 if (item.key != key) continue;
+                matched = true;
                 const auto *result = queue->lookup(key, {});
                 item.image = result->image;
                 item.size = result->size;
                 item.error = result->error;
+                if (item.image.isEmpty() && item.error.isEmpty()) m_unavailable = true;
             }
+            if (!matched) return;
             ++m_revision;
             emit ready();
             m_refresh.start();
@@ -224,6 +231,7 @@ void RenderService::request() {
                 item.image = result->image;
                 item.size = result->size;
                 item.error = result->error;
+                if (item.image.isEmpty() && item.error.isEmpty()) m_unavailable = true;
             }
         }
     }
@@ -234,7 +242,7 @@ void RenderService::request() {
 
 QSizeF RenderService::Snippet::scaled(int base, int width, int limit) const {
     if (size.isEmpty()) return {};
-    const double scale = kind == "mermaid" ? base / 16. : base / 20.;
+    const double scale = base / (kind == "mermaid" ? 13. : kind == "display" ? 14. : 18.);
     const double bound = kind == "inline" ? base * 1.55 : limit;
     return QSizeF(size) * std::min({scale, double(width) / size.width(), bound / size.height()});
 }
@@ -248,6 +256,8 @@ QVariantMap RenderService::expand(QVariantMap page, int base, int width, int lim
         if (item.image.isEmpty()) {
             const auto code = m_source.mid(item.start, item.end - item.start).toHtmlEscaped().replace("\n", "<br>");
             tag = "<code>" + code + "</code>";
+            if (block && m_unavailable && item.error.isEmpty())
+                tag += "<br><small>" + tr("Install qt6-webengine and poppler to render").toHtmlEscaped() + "</small>";
             if (!item.error.isEmpty())
                 tag += "<br><span style=\"color:" + m_accent.name() + "\">" + item.error.toHtmlEscaped() + "</span>";
         } else {
@@ -264,7 +274,144 @@ QVariantMap RenderService::expand(QVariantMap page, int base, int width, int lim
     return page;
 }
 
-void RenderService::layout(QQuickTextDocument *, int, int, int) {}
-void RenderService::refresh() {}
+void RenderService::layout(QQuickTextDocument *quick, int caret, int base, int width) {
+    if (!quick) return;
+    if (m_doc != quick->textDocument()) {
+        m_doc = quick->textDocument();
+        m_formatted.clear();
+        connect(m_doc->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, [this] { if (!m_items.isEmpty()) m_refresh.start(); });
+        connect(m_doc, &QTextDocument::contentsChanged, this, [this] {
+            if (!m_items.isEmpty()) m_refresh.start();
+        });
+    }
+    m_caret = caret;
+    m_base = base;
+    m_width = width;
+    if (!m_items.isEmpty() || !m_formatted.isEmpty()) m_refresh.start();
+}
+
+void RenderService::refresh() {
+    if (!m_doc || m_width < 1 || m_debounce.isActive()) return;
+    constexpr int key = QTextFormat::UserProperty + 375;
+    auto *layout = m_doc->documentLayout();
+    QMap<int, QList<QTextLayout::FormatRange>> ranges;
+    for (const auto &block : std::as_const(m_formatted))
+        if (block.isValid()) ranges[block.position()] = {};
+    m_formatted.clear();
+
+    QFont measure = m_doc->defaultFont();
+    measure.setPixelSize(100);
+    const qreal lineRatio = 1.4 * QFontMetricsF(measure).height() / 100;
+    struct Overlay { const Snippet *item; QSizeF size; bool preview; bool inlineMath; QString error; };
+    QList<Overlay> overlays;
+    // Reserve a virtual trailing line in the layout only. Leave actual IME
+    // composition alone. No block-format edits, undo commands or text changes.
+    const QString spacer = QStringLiteral("\u2028\u200b");
+    QSet<int> previews;
+    for (const auto &item : std::as_const(m_items)) {
+        auto first = m_doc->findBlock(item.start);
+        auto last = m_doc->findBlock(item.end - 1);
+        if (!first.isValid() || !last.isValid()) continue;
+        bool inText = item.kind == "inline" || item.start != first.position()
+            || item.end != last.position() + last.length() - 1;
+        const bool active = m_caret >= item.start && (m_caret < item.end || (!inText && m_caret == item.end));
+        const auto error = m_unavailable && !inText && item.image.isEmpty() && item.error.isEmpty()
+            ? tr("Install qt6-webengine and poppler to render") : item.error;
+        const bool preview = active || !error.isEmpty();
+        const bool rendered = !item.image.isEmpty();
+        auto size = item.scaled(m_base, m_width, preview ? m_base * 8 : m_base * 28);
+        if (!error.isEmpty()) size = QSizeF(m_width, m_base * 1.6);
+        if (preview && !size.isEmpty()) {
+            auto *line = last.layout();
+            if (previews.contains(last.position())
+                || (!line->preeditAreaText().isEmpty() && line->preeditAreaText() != spacer)) continue;
+            previews.insert(last.position());
+            QTextCharFormat format;
+            format.setProperty(key, true);
+            format.setProperty(QTextFormat::FontPixelSize, qCeil((size.height() + m_base) / lineRatio));
+            ranges[last.position()].append({last.length(), 1, format});
+        }
+        if (rendered || !error.isEmpty())
+            overlays.append({&item, size, preview, inText, error});
+        if (preview && rendered) continue;
+        if (!rendered && item.kind == "mermaid") continue;
+
+        for (auto block = first; block.isValid() && block.position() < item.end; block = block.next()) {
+            const int from = qMax(0, item.start - block.position());
+            const int to = qMin(block.length() - 1, item.end - block.position());
+            if (to <= from) continue;
+            QTextCharFormat format;
+            format.setProperty(key, true);
+            if (!rendered) {
+                format.setFontFamilies({"monospace"});
+                format.setBackground(QColor::fromRgbF(m_ink.redF(), m_ink.greenF(), m_ink.blueF(), .08));
+            } else {
+                format.setForeground(Qt::transparent);
+                format.setBackground(Qt::transparent);
+                format.setFontStretch(1);
+                format.setProperty(QTextFormat::FontPixelSize, 1);
+                if (inText) {
+                    format.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                    format.setFontLetterSpacing(size.width() / (to - from));
+                }
+            }
+            ranges[block.position()].append({from, to - from, format});
+            if (rendered && block == first && !inText) {
+                format.setProperty(QTextFormat::FontPixelSize, qCeil((size.height() + m_base) / lineRatio));
+                ranges[block.position()].append({from, 1, format});
+            }
+        }
+    }
+    // Extra layout formats reserve the rendered width and height without
+    // inserting objects in the plain-text editor or modifying its undo stack.
+    for (auto it = ranges.cbegin(); it != ranges.cend(); ++it) {
+        auto block = m_doc->findBlock(it.key());
+        if (!block.isValid()) continue;
+        auto *line = block.layout();
+        auto formats = line->formats();
+        formats.removeIf([&](const auto &range) { return range.format.hasProperty(key); });
+        formats += it.value();
+        if (!it.value().isEmpty()) m_formatted.append(block);
+        const bool reserved = line->preeditAreaText() == spacer;
+        const bool needed = previews.contains(it.key());
+        const bool changed = reserved != needed || (needed && line->preeditAreaPosition() != block.length() - 1);
+        if (changed) line->setPreeditArea(needed ? block.length() - 1 : -1, needed ? spacer : QString());
+        if (!changed && line->formats() == formats) continue;
+        line->setFormats(formats);
+        m_doc->markContentsDirty(block.position(), block.length());
+    }
+    QVariantList rows;
+    for (const auto &overlay : std::as_const(overlays)) {
+        const auto &item = *overlay.item;
+        auto first = m_doc->findBlock(item.start);
+        auto last = m_doc->findBlock(item.end - 1);
+        auto box = layout->blockBoundingRect(first);
+        auto end = layout->blockBoundingRect(last);
+        QRectF image(QPointF(), overlay.size);
+        if (overlay.preview) {
+            auto *line = last.layout();
+            if (!line->lineCount()) continue;
+            if (!overlay.inlineMath) image.moveLeft((m_width - image.width()) / 2.);
+            image.moveTop(end.top() + line->lineAt(line->lineCount() - 1).y() + m_base * .5);
+        } else if (overlay.inlineMath) {
+            const int pos = item.start - first.position();
+            const auto line = first.layout()->lineForTextPosition(pos);
+            if (!line.isValid()) continue;
+            image.moveLeft(box.left() + line.cursorToX(pos));
+            image.moveTop(box.top() + line.y() + (line.height() - image.height()) * .5);
+        } else {
+            box.setBottom(end.bottom());
+            image.moveCenter({m_width / 2., box.center().y()});
+        }
+        rows << QVariantMap{{"image", item.image}, {"error", overlay.error}, {"bounds", image},
+                            {"start", item.start}, {"end", item.end}, {"sourceBounds", box},
+                            {"block", !overlay.inlineMath}, {"preview", overlay.preview}};
+    }
+    if (m_overlays != rows) {
+        m_overlays.swap(rows);
+        emit overlaysChanged();
+    }
+}
 
 #include "renderservice.moc"

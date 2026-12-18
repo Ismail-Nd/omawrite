@@ -1083,6 +1083,7 @@ Item {
                     width: editor.width
                     height: bounds.height
                     z: kind === "task" || kind === "language" || kind === "table" || kind === "callout" || kind === "bullet" ? 1 : -1
+                    visible: (kind !== "well" && kind !== "language") || !liveFormulae.replacesBlock(offset)
                     sourceComponent: kind === "task" ? taskBox : kind === "language" ? languageLabel
                         : kind === "heading" ? headingMarker : kind === "quote" ? quoteBar
                         : kind === "callout" ? calloutHeader : kind === "bullet" ? bulletDot
@@ -1315,6 +1316,7 @@ Item {
             }
 
             EmbedView { id: liveEmbeds; pane: win; editor: win.textEdit }
+            FormulaView { id: liveFormulae; pane: win; editor: win.textEdit }
             TablePill { id: tablePill; pane: win; viewport: editorFlick }
             ConnectionsStrip {
                 id: liveConnections
@@ -1337,7 +1339,7 @@ Item {
             TextEdit {
                 id: editor
                 objectName: "sourceEditor"
-                bottomPadding: liveEmbeds.padding
+                bottomPadding: liveEmbeds.padding + liveFormulae.padding
                 x: Math.round((editorFlick.width - width) / 2)
                 y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
                 readOnly: win.viewMode === "read"
