@@ -1,5 +1,6 @@
 #include "graphmodel.h"
 #include "searchquery.h"
+#include "coverrenderer.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -100,6 +101,7 @@ GraphData GraphModel::update(const NoteIndex &index, const QVariantMap &options)
         m_options = filters;
     }
     m_sources.removeIf([&](auto it) { return !index.notes.contains(it.key()); });
+    QHash<QString, QColor> swatches;
     QHash<QString, int> ids;
     for (const auto &note : index.notes) {
         auto &source = m_sources[note.path];
@@ -115,6 +117,24 @@ GraphData GraphModel::update(const NoteIndex &index, const QVariantMap &options)
                 if (!group.first.match(note).isEmpty()) {
                     source.node.color = group.second;
                     break;
+                }
+            }
+            if (!source.node.color.isValid() && note.metadata.property("cover")) {
+                // Sample the same gradient/image renderer as the document.
+                // Repeated presets only need one thumbnail per update.
+                auto cover = CoverRenderer().parse(note.text.left(note.metadata.body));
+                const auto spec = cover.value("cover").toString();
+                if (!spec.isEmpty()) {
+                    auto &swatch = swatches[spec];
+                    if (!swatch.isValid()) {
+                        cover.insert("accent", filters.value("accent"));
+                        cover.insert("hue", filters.value("hue"));
+                        cover.insert("root", index.root);
+                        cover.remove("cover-grain");
+                        cover.remove("cover-blur");
+                        swatch = CoverRenderer::render(cover, {9, 9}).pixelColor(4, 4);
+                    }
+                    source.node.color = swatch;
                 }
             }
             for (int i = 0; i < note.metadata.links.size(); ++i) {

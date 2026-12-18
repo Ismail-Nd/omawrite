@@ -34,6 +34,7 @@
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
+#include "graphitem.h"
 #include "workspace.h"
 #include "templates.h"
 #include <QCryptographicHash>
@@ -278,6 +279,7 @@ private slots:
         qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();
+        qmlRegisterType<GraphItem>("Omawrite.Editor", 1, 0, "GraphItem");
         QCoreApplication::setApplicationVersion(QStringLiteral("1.2.3-test"));
         QStandardPaths::setTestModeEnabled(true);
         QVERIFY(m_settingsDirectory.isValid());
