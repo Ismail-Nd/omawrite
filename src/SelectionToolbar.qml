@@ -66,16 +66,18 @@ Rectangle {
                 { icon: "link", label: qsTr("Link · Ctrl+K") },
                 { letter: "H", label: qsTr("Highlight"), marker: "==" },
                 { icon: "list", label: qsTr("Bullet list"), prefix: "- " },
+                { icon: "file-plus", label: qsTr("Extract selection to new note"), extract: true },
                 { icon: "task", label: qsTr("Task list"), prefix: "- [ ] " }
             ]
             delegate: OutlineIconButton {
                 required property var modelData
                 iconName: modelData.icon || ""
+                enabled: !modelData.extract || !!bar.pane.library
                 iconColor: bar.ui.text
                 tooltip: modelData.label
                 radius: bar.ui.radiusSmall
                 iconSize: bar.ui.iconSize
-                implicitWidth: Math.min(bar.ui.iconButton, Math.floor((bar.viewport.width - bar.ui.gap8) / 10))
+                implicitWidth: Math.min(bar.ui.iconButton, Math.floor((bar.viewport.width - bar.ui.gap8) / 11))
                 implicitHeight: bar.ui.iconButton
                 Text {
                     anchors.centerIn: parent
@@ -87,6 +89,7 @@ Rectangle {
                     font.underline: text === "H"
                 }
                 onClicked: {
+                    if (modelData.extract) { bar.pane.hostWindow.composer.extractSelection(); return; }
                     if (modelData.marker) bar.editor.wrapSelection(modelData.marker);
                     else if (modelData.prefix) bar.pane.prefixLines(modelData.prefix);
                     else bar.editor.insertLink();

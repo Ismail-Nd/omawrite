@@ -299,6 +299,8 @@ ApplicationWindow {
         case "quit": window.close(); break;
         }
     }
+    readonly property alias composer: composerDialog
+    ComposerDialog { id: composerDialog; host: window; ui: theme }
     CommandRegistry { id: registry; host: window; bindMainKeys: true; bindPaneKeys: true }
     // What Settings edits (src/SettingsStore.qml), for the panes and views.
     SettingsStore { id: settingsStore; host: window; registry: registry }

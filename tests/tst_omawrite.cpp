@@ -32,6 +32,7 @@
 #include "blockdecorations.h"
 #include "tableeditor.h"
 #include "embedlayout.h"
+#include "notecomposer.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
@@ -348,6 +349,77 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void extractsSelectionInOneEdit() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Journal.md");
+        writeFile(path, "Start\nField work\nEnd");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->noteCount(), 1);
+        NoteComposer composer;
+        auto extract = [&](QString name, bool embed) {
+            return composer.extract(notes.library, workspaceOf(notes), name, 6, 16, "Field work", embed);
+        };
+        QVERIFY(!extract("../Outside", false));
+        QVERIFY(!extract("Journal", false));
+        QVERIFY(extract("Details", true));
+        QCOMPARE(readFile(dir.filePath("Details.md")), "Field work");
+        QCOMPARE(editor->property("text").toString(), "Start\n![[Details]]\nEnd");
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(editor->property("text").toString(), "Start\nField work\nEnd");
+        QVERIFY(QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 6), Q_ARG(int, 16)));
+        auto *bar = findInWindow<QQuickItem *>(notes.pane(), "selectionToolbar");
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible());
+        QQuickItem *button = nullptr;
+        for (auto *item : itemsUnder(bar))
+            if (item->property("iconName").toString() == "file-plus") button = item;
+        QVERIFY(button);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(button->boundingRect().center()).toPoint());
+        QTRY_VERIFY(notes.window->activeFocusItem()
+                    && notes.window->activeFocusItem()->objectName() == "extractedName");
+        typeInto(notes.window, "link");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(editor->property("text").toString(), "Start\n[[link]]\nEnd");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void mergesNotesAndUndoesBacklinks() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Field.md"), target = dir.filePath("Log book.md");
+        const auto ref = dir.filePath("Links.md");
+        const QByteArray links = "[[Field#Birds|here]] ![[Field^id]] [read](Field.md) `[[Field]]`\r\n";
+        const QByteArray original = "---\ntags: field\n---\n### Birds\nHeron ^id";
+        writeFile(path, original);
+        writeFile(target, "Notes\n");
+        writeFile(ref, links);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(path));
+        QTRY_COMPARE(notes.library->noteCount(), 3);
+        auto *ws = workspaceOf(notes);
+        NoteComposer composer;
+        QVERIFY(!composer.merge(notes.library, ws, "Field.md"));
+        QVERIFY(composer.merge(notes.library, ws, "Log book.md"));
+        QVERIFY(!QFile::exists(path));
+        QCOMPARE(readFile(target), "Notes\n\n## Field\n\n### Birds\nHeron ^id");
+        QCOMPARE(readFile(ref), "[[Log book#Birds|here]] ![[Log book^id]] [read](Log%20book.md) `[[Field]]`\r\n");
+        QTRY_COMPARE(notes.currentPath(), target);
+        const auto updated = readFile(ref);
+        writeFile(ref, "external edit");
+        QVERIFY(!composer.undoMerge(notes.library, ws));
+        QCOMPARE(readFile(ref), "external edit");
+        writeFile(ref, updated);
+        QVERIFY(composer.undoMerge(notes.library, ws));
+        QCOMPARE(readFile(path), original);
+        QCOMPARE(readFile(target), "Notes\n");
+        QCOMPARE(readFile(ref), links);
+        QTRY_COMPARE(notes.currentPath(), path);
+    }
+
     void showsEmbeddedSectionsInBothModes() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Journal.md"), ref = dir.filePath("Field.md");
@@ -376,6 +448,11 @@ private slots:
         editor->setProperty("cursorPosition", 0);
         QTRY_VERIFY(card->isVisible());
         QVERIFY(!editor->property("canUndo").toBool());
+        const int journal = workspaceOf(notes)->activeIndex();
+        QVERIFY(notes.open(ref));
+        workspaceOf(notes)->activeBackend()->replaceRange(10, 15, "Updated");
+        workspaceOf(notes)->setActiveIndex(journal);
+        QTRY_VERIFY(card->property("note").toMap()["text"].toString().contains("Updated sighting"));
         notes.window->setProperty("viewMode", "read");
         QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readEmbed"));
         auto *read = findInWindow<QQuickItem *>(notes.pane(), "readEmbed");
@@ -433,6 +510,7 @@ private slots:
         qmlRegisterType<BlockDecorations>("Omawrite.Editor", 1, 0, "BlockDecorations");
         qmlRegisterType<TableEditor>("Omawrite.Editor", 1, 0, "TableEditor");
         qmlRegisterType<EmbedLayout>("Omawrite.Editor", 1, 0, "EmbedLayout");
+        qmlRegisterType<NoteComposer>("Omawrite.Editor", 1, 0, "NoteComposer");
         qmlRegisterType<MarkdownRenderer>("Omawrite.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Omawrite.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();

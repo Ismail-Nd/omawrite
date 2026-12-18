@@ -49,7 +49,9 @@ SOURCES += src/blockdecorations.cpp
 HEADERS += src/tableeditor.h
 SOURCES += src/tableeditor.cpp
 HEADERS += src/embedlayout.h
+HEADERS += src/notecomposer.h
 SOURCES += src/embedlayout.cpp
+SOURCES += src/notecomposer.cpp
 HEADERS += src/frontmatterwriter.h
 SOURCES += src/frontmatterwriter.cpp
 

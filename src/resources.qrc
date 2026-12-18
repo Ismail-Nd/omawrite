@@ -60,6 +60,7 @@
         <file alias="FontPicker.qml">FontPicker.qml</file>
         <file alias="EditorPopover.qml">EditorPopover.qml</file>
         <file>EmbedView.qml</file>
+        <file>ComposerDialog.qml</file>
         <file>SettingsSheet.qml</file>
         <file>SettingsStore.qml</file>
         <file>SettingsRow.qml</file>
