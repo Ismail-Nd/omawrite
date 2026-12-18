@@ -32,6 +32,7 @@
 #include "blockdecorations.h"
 #include "tableeditor.h"
 #include "embedlayout.h"
+#include "renderservice.h"
 #include "notecomposer.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
@@ -418,6 +419,80 @@ private slots:
         QCOMPARE(readFile(target), "Notes\n");
         QCOMPARE(readFile(ref), links);
         QTRY_COMPARE(notes.currentPath(), path);
+    }
+
+    void formulaFallbackKeepsSource() {
+        const auto previous = qgetenv("OMAWRITE_DISABLE_RENDER");
+        const auto restore = qScopeGuard([&] {
+            if (previous.isNull()) qunsetenv("OMAWRITE_DISABLE_RENDER");
+            else qputenv("OMAWRITE_DISABLE_RENDER", previous);
+        });
+        qputenv("OMAWRITE_DISABLE_RENDER", "1");
+        RenderService service;
+        QVERIFY(!service.available());
+        service.setSource("`$code$` and $a<b$\n\n```mermaid\nflowchart LR\nA-->B\n```");
+        QCOMPARE(service.masked().size(), service.source().size());
+        QVERIFY(service.masked().contains("$code$"));
+        QTRY_VERIFY(service.revision());
+        const auto html = service.expand({{"html", service.masked()}}, 16, 500, 300, 0)["html"].toString();
+        QVERIFY(html.contains("<code>$a&lt;b$</code>"));
+        QVERIFY(html.contains("A--&gt;B"));
+        QVERIFY(html.contains("qt6-webengine"));
+        QVERIFY(!html.contains("<img"));
+    }
+
+    void cachesFormulaeBySourceAndTheme() {
+        if (!RenderService::available()) QSKIP("Optional renderer unavailable");
+        RenderService service;
+        auto render = [&](QColor ink, QString text) {
+            service.theme(ink, Qt::blue, Qt::white);
+            service.setSource(text);
+        };
+        auto html = [&] {
+            return service.expand({{"html", service.masked()}}, 16, 500, 300, 0)["html"].toString();
+        };
+        render(Qt::black, "$a+b$");
+        QTRY_VERIFY_WITH_TIMEOUT(html().contains("<img"), 20000);
+        const auto initial = html();
+        render(Qt::black, "$a-b$");
+        QTRY_VERIFY(html().contains("<img") && html() != initial);
+        render(Qt::black, "$a+b$");
+        QTRY_COMPARE(html(), initial);
+        render(Qt::red, "$a+b$");
+        QTRY_VERIFY(html().contains("<img") && html() != initial);
+        render(Qt::red, "$\\badcommand$");
+        QTRY_VERIFY(html().contains("Undefined control sequence"));
+    }
+
+    void showsLiveFormulaAndReadDiagram() {
+        if (!RenderService::available()) QSKIP("Optional renderer unavailable");
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Signal.md");
+        const QByteArray text = "Start\n\n$$x^2$$\n\nEnd";
+        writeFile(path, text);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", 0);
+        auto overlay = [&] {
+            auto *item = findInWindow<QQuickItem *>(notes.pane(), "liveFormula");
+            return item ? item->property("modelData").toMap() : QVariantMap{};
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay()["image"].toUrl().isEmpty(), 20000);
+        QVERIFY(!overlay()["preview"].toBool());
+        editor->setProperty("cursorPosition", 10);
+        QTRY_VERIFY(overlay()["preview"].toBool());
+        editor->setProperty("cursorPosition", 0);
+        QTRY_VERIFY(!overlay()["preview"].toBool());
+        QCOMPARE(editor->property("text").toString(), QString::fromUtf8(text));
+        QVERIFY(!editor->property("canUndo").toBool());
+        editor->setProperty("text", "Energy $x^2$\n\n```mermaid\nflowchart LR\nA-->B\n```");
+        notes.window->setProperty("viewMode", "read");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readText"));
+        auto *body = findInWindow<QQuickItem *>(notes.pane(), "readText");
+        QTRY_COMPARE_WITH_TIMEOUT(body->property("text").toString().count("<img"), 2, 20000);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     void showsEmbeddedSectionsInBothModes() {
