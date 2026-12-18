@@ -60,6 +60,8 @@ Item {
     readonly property bool hasNote: library !== null && library !== undefined && library.currentPath !== ""
     readonly property bool hasPane: hasHost && host.activePane !== null && host.activePane !== undefined
 
+    readonly property bool multiplePanes: hasPane && host.workspace.panes.length > 1
+
     // The commands, grouped. `keys` are portable sequences ("Ctrl+Shift+P");
     // the first is the one shown. `palette: false` keeps a command out of the
     // palette (it only means something with the editor focused) while the
@@ -99,7 +101,8 @@ Item {
           run: function() { registry.cycleTab(1); } },
         { id: "previous-tab", group: "navigation", icon: "tab-previous", title: qsTr("Previous tab"), keys: ["Ctrl+Shift+Tab"], owner: "main",
           run: function() { registry.cycleTab(-1); } },
-        { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], owner: "main" },
+        { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], owner: "main",
+          enabled: !hasPane || !host.workspace.panes[host.workspace.activePane].activePinned },
         { id: "find", group: "navigation", icon: "search", title: qsTr("Find in note"), keys: ["Ctrl+F"], owner: "pane" },
         { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], owner: "pane" },
 
@@ -124,6 +127,26 @@ Item {
         { id: "redo", group: "note", icon: "redo", title: qsTr("Redo"), keys: ["Ctrl+Shift+Z", "Ctrl+Y"], owner: "editor", palette: false },
 
         // VIEW
+        { id: "split-right", group: "view", icon: "panel-right", title: qsTr("Split right"), keys: ["Ctrl+Alt+\\"], owner: "registry",
+          enabled: hasPane, run: function() { registry.host.workspace.splitPane(false); registry.host.focusEditor(); } },
+        { id: "split-down", group: "view", icon: "chevron-down", title: qsTr("Split down"), keys: ["Ctrl+Alt+-"], owner: "registry",
+          enabled: hasPane, run: function() { registry.host.workspace.splitPane(true); registry.host.focusEditor(); } },
+        { id: "focus-pane-left", group: "view", icon: "chevron-left", title: qsTr("Focus pane left"), keys: ["Ctrl+Alt+Left"], owner: "registry",
+          enabled: multiplePanes, run: function() { registry.host.paneContainer.focusDirection(-1, 0); } },
+        { id: "focus-pane-right", group: "view", icon: "chevron-right", title: qsTr("Focus pane right"), keys: ["Ctrl+Alt+Right"], owner: "registry",
+          enabled: multiplePanes, run: function() { registry.host.paneContainer.focusDirection(1, 0); } },
+        { id: "focus-pane-up", group: "view", icon: "chevron-up", title: qsTr("Focus pane up"), keys: ["Ctrl+Alt+Up"], owner: "registry",
+          enabled: multiplePanes, run: function() { registry.host.paneContainer.focusDirection(0, -1); } },
+        { id: "focus-pane-down", group: "view", icon: "chevron-down", title: qsTr("Focus pane down"), keys: ["Ctrl+Alt+Down"], owner: "registry",
+          enabled: multiplePanes, run: function() { registry.host.paneContainer.focusDirection(0, 1); } },
+        { id: "close-pane", group: "view", icon: "close", title: qsTr("Close pane"), keys: [], owner: "registry",
+          enabled: multiplePanes, run: function() { registry.host.workspace.closePane(registry.host.workspace.activePane); registry.host.focusEditor(); } },
+        { id: "save-workspace", group: "view", icon: "save", title: qsTr("Save workspace…"), keys: [], owner: "registry",
+          enabled: hasFolder, run: function() { registry.host.paneContainer.saveLayout(); } },
+        { id: "load-workspace", group: "view", icon: "folder-open", title: qsTr("Load workspace…"), keys: [], owner: "registry",
+          enabled: hasFolder && host.workspace.workspaceNames.length > 0, run: function() { registry.host.paneContainer.loadLayout(); } },
+        { id: "note-history", group: "view", icon: "clock", title: qsTr("Note history…"), keys: [], owner: "registry",
+          enabled: hasPane && host.current.fileUrl.toString() !== "", run: function() { registry.host.paneContainer.showHistory(); } },
         { id: "toggle-source", group: "view", icon: "code", title: qsTr("Toggle Markdown source"), keys: ["Ctrl+E"], owner: "main" },
         { id: "read", group: "view", icon: "file", title: hasHost && host.viewMode === "read" ? qsTr("Leave reading view") : qsTr("Reading view"),
           keys: ["Ctrl+Shift+R"], owner: "main" },

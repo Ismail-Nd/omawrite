@@ -719,6 +719,7 @@ QVariantList Workspace::panes() const {
                 if (m_tabs[j].pane == i && m_tabs[j].pinned == pinned)
                     rows.append(j);
         result.append(QVariantMap{{"tabs", rows}, {"active", m_panes[i].active},
+                                  {"activePinned", m_panes[i].active >= 0 && m_tabs.at(m_panes[i].active).pinned},
                                   {"stacked", m_panes[i].stacked}});
     }
     return result;
