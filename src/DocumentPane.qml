@@ -1056,6 +1056,9 @@ Item {
             // bottom edge scrolls the page along with the text.
             function ensureCursorVisible() {
                 var margin = win.editorFontPixelSize * 2;
+                // The floating dock sits over the bottom of the page, so
+                // keep the caret clear of it as well.
+                var bottomMargin = Math.max(margin, win.ui.dockHeight + win.ui.gap16 * 2);
                 var cursorTop = editor.y + editor.cursorRectangle.y;
                 var cursorBottom = cursorTop + editor.cursorRectangle.height;
                 var maxContentY = Math.max(0, contentHeight - height);
@@ -1068,8 +1071,8 @@ Item {
                     return;
                 }
 
-                if (cursorBottom + margin > contentY + height)
-                    scrollTo(Math.min(maxContentY, cursorBottom + margin - height));
+                if (cursorBottom + bottomMargin > contentY + height)
+                    scrollTo(Math.min(maxContentY, cursorBottom + bottomMargin - height));
                 else if (cursorTop - margin < contentY)
                     scrollTo(Math.max(0, cursorTop - margin));
             }

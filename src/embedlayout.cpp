@@ -81,6 +81,10 @@ QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QSt
         }
         if (!found) result["missingAnchor"] = true;
     }
+    // Block ids (`text ^id`) are addresses, not content; the card shows text only.
+    static const QRegularExpression blockId(QStringLiteral("[ \\t]+\\^[A-Za-z0-9-]+[ \\t]*$"),
+                                            QRegularExpression::MultilineOption);
+    excerpt.remove(blockId);
     // The nested Markdown renderer guards its own ancestor stack. Also
     // include the containing page, which sits outside that renderer.
     if (excerpt.contains("![[")) {

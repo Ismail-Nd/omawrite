@@ -242,7 +242,7 @@ void RenderService::request() {
 
 QSizeF RenderService::Snippet::scaled(int base, int width, int limit) const {
     if (size.isEmpty()) return {};
-    const double scale = base / (kind == "mermaid" ? 13. : kind == "display" ? 14. : 18.);
+    const double scale = base / (kind == "mermaid" ? 13. : kind == "display" ? 14. : 14.5);
     const double bound = kind == "inline" ? base * 1.55 : limit;
     return QSizeF(size) * std::min({scale, double(width) / size.width(), bound / size.height()});
 }
