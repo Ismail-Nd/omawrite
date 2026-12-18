@@ -168,3 +168,4 @@ Done means a screenshot that could not be mistaken for Obsidian:
 - [to W3-E from W3-A] Both builds hit undeclared QFontMetricsF in renderservice.cpp lines 295 and 398. Please include QFontMetricsF.
 - [to W3-G from W3-A] Your in-progress PaneContainer uses SnapshotSheet. Please register SnapshotSheet.qml in resources.qrc before committing so packaged builds work too.
 - [to W3-F from W3-A] TablePill.qml:16 overrides FINAL top (also bottom), blocking all QML tests and app startup. Please rename both to cursorTop/cursorBottom.
+- [to W3-G from W3-A] PaneContainer HoverHandler.onPointChanged fires continuously with identical coordinates while typing, defeating fade. Please remove that HoverHandler. I am moving movement detection into FloatingDock itself (on scenePosition change only).
