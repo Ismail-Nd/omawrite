@@ -18,7 +18,15 @@ Rectangle {
     visible: active && editor.activeFocus && table.start !== undefined
         && caretBottom >= viewport.contentY && caretTop <= viewport.contentY + viewport.height
     x: Math.max(0, Math.min(editor.x + editor.cursorRectangle.x - width / 2, viewport.width - width))
-    y: caretTop - height - ui.gap6 >= viewport.contentY ? caretTop - height - ui.gap6 : caretBottom + ui.gap6
+    y: {
+        const below = caretBottom + ui.gap6
+        const above = caretTop - height - ui.gap6
+        // At the foot of a table keep the previous row readable.
+        if (table.end !== undefined && table.end <= editor.length
+                && editor.positionToRectangle(table.end).y === editor.cursorRectangle.y
+                && below + height <= viewport.contentY + viewport.height) return below
+        return above >= viewport.contentY ? above : below
+    }
     z: 5
     radius: height / 2
     color: ui.floating
