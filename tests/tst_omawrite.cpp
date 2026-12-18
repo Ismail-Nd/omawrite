@@ -37,6 +37,7 @@
 #include "coverrenderer.h"
 #include "graphitem.h"
 #include "workspace.h"
+#include "snapshots.h"
 #include "templates.h"
 #include <QCryptographicHash>
 #include "noteslibrary.h"
@@ -227,6 +228,122 @@ class OmawriteTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void splitsMovesAndRestoresPanes() {
+        const auto organization = QCoreApplication::organizationName();
+        const auto restore = qScopeGuard([organization] { QCoreApplication::setOrganizationName(organization); });
+        QCoreApplication::setOrganizationName("OmawriteTest");
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Ridge.md");
+        writeFile(path, "Ridge");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *first = notes.open(path);
+        QVERIFY(first);
+        auto *workspace = workspaceOf(notes);
+        const auto mods = Qt::ControlModifier | Qt::AltModifier;
+        QTest::keyClick(notes.window, Qt::Key_Backslash, mods);
+        QTRY_COMPARE(workspace->activePane(), 1);
+        auto *second = notes.editor();
+        QVERIFY(second && second != first);
+        QTRY_COMPARE(second->property("text").toString(), QString("Ridge"));
+        workspace->activeBackend()->replaceRange(0, 5, "Lake");
+        QTRY_COMPARE(first->property("text").toString(), QString("Lake"));
+        workspace->activeBackend()->save();
+        QTRY_VERIFY(!workspace->activeBackend()->modified());
+        workspace->togglePin(workspace->activeIndex());
+        const int count = workspace->rowCount();
+        QTest::keyClick(notes.window, Qt::Key_W, Qt::ControlModifier);
+        QCOMPARE(workspace->rowCount(), count);
+        QTest::keyClick(notes.window, Qt::Key_Minus, mods);
+        QTRY_COMPARE(workspace->panes().size(), 3);
+        QTest::keyClick(notes.window, Qt::Key_Up, mods);
+        QCOMPARE(workspace->activePane(), 1);
+        QTest::keyClick(notes.window, Qt::Key_Left, mods);
+        QCOMPARE(workspace->activePane(), 0);
+        QTest::keyClick(notes.window, Qt::Key_Right, mods);
+        QCOMPARE(workspace->activePane(), 1);
+        QTest::keyClick(notes.window, Qt::Key_Down, mods);
+        QCOMPARE(workspace->activePane(), 2);
+        workspace->resizeSplit("b", 0.42);
+        const auto tree = workspace->paneTree();
+        QCOMPARE(tree.toMap()["b"].toMap()["ratio"].toDouble(), 0.42);
+        workspace->toggleStacked();
+        QVERIFY(workspace->saveWorkspace("Field", {{"sidebar", true}}));
+        workspace->newTab();
+        const int draft = workspace->activeIndex();
+        workspace->moveTab(draft, 0);
+        QCOMPARE(workspace->activePane(), 0);
+        workspace->closePane(1);
+        QCOMPARE(workspace->panes().size(), 2);
+        workspace->activeBackend()->replaceRange(0, 0, "draft");
+        QVERIFY(workspace->loadWorkspace("Field").isEmpty());
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        workspace->removeTab(draft);
+        const auto state = workspace->loadWorkspace("Field");
+        QVERIFY(state["loaded"].toBool());
+        QVERIFY(state["sidebar"].toBool());
+        QCOMPARE(workspace->paneTree(), tree);
+        QCOMPARE(workspace->activePane(), 2);
+        QCOMPARE(workspace->rowCount(), 3);
+        QVERIFY(workspace->panes()[1].toMap()["activePinned"].toBool());
+        QVERIFY(workspace->panes()[2].toMap()["stacked"].toBool());
+        QTRY_COMPARE(notes.currentPath(), path);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void retainsRecentHourlyAndDailySnapshots() {
+        QTemporaryDir dir;
+        Snapshots revisions(dir.path(), dir.filePath("Note.md"));
+        constexpr qint64 minute = 60000, hour = 60 * minute, day = 24 * hour, now = 20000 * day;
+        for (const auto age : {91 * day, 8 * day, 2 * day, 2 * hour}) {
+            const auto start = now - age;
+            QVERIFY(revisions.capture(QString::number(start), false, start));
+            QVERIFY(!revisions.capture("early", false, start + minute));
+            QVERIFY(revisions.capture("later", false, start + 5 * minute));
+            QVERIFY(!revisions.capture("later", true, start + 6 * minute));
+            QVERIFY(revisions.capture("forced", true, start + 7 * minute));
+            QVERIFY(revisions.capture("last", false, start + hour));
+        }
+        revisions.prune(now);
+        const auto history = revisions.history();
+        QCOMPARE(history.size(), 7);
+        QVERIFY(!revisions.read(QString::number(now - 91 * day + hour)));
+        QVERIFY(!revisions.read(QString::number(now - 8 * day + 7 * minute)));
+        QVERIFY(revisions.read(QString::number(now - 8 * day + hour)));
+        QVERIFY(revisions.read(QString::number(now - 2 * day + 7 * minute)));
+        QVERIFY(revisions.read(QString::number(now - 2 * day + hour)));
+        QVERIFY(revisions.read(QString::number(now - 2 * hour)));
+    }
+
+    void diffsCopiesAndUndoesSnapshotRestore() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Note.md");
+        writeFile(path, "Start\nBefore\nEnd");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        auto *workspace = workspaceOf(notes);
+        workspace->snapshotBeforeChange(path);
+        const auto id = workspace->noteHistory().value(0).toMap()["id"].toString();
+        QVERIFY(!id.isEmpty());
+        workspace->activeBackend()->replaceRange(6, 12, "After");
+        const auto diff = workspace->snapshotDiff(id);
+        QCOMPARE(diff.size(), 4);
+        QCOMPARE(diff[1].toMap()["kind"].toInt(), -1);
+        QCOMPARE(diff[1].toMap()["line"].toString(), QString("After"));
+        QCOMPARE(diff[2].toMap()["kind"].toInt(), 1);
+        QCOMPARE(diff[2].toMap()["line"].toString(), QString("Before"));
+        workspace->copySnapshot(id);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Start\nBefore\nEnd"));
+        QVERIFY(workspace->restoreSnapshot(id));
+        QCOMPARE(editor->property("text").toString(), QString("Start\nBefore\nEnd"));
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(editor->property("text").toString(), QString("Start\nAfter\nEnd"));
+        QCOMPARE(workspace->noteHistory().size(), 2);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void navigatesAndGrowsLiveTables() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Grid.md");
