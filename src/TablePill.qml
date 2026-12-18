@@ -13,12 +13,12 @@ Rectangle {
     property var table: ({})
     property bool applying: false
     property int revision: 0
-    readonly property real top: editor.y + editor.cursorRectangle.y
-    readonly property real bottom: top + editor.cursorRectangle.height
+    readonly property real caretTop: editor.y + editor.cursorRectangle.y
+    readonly property real caretBottom: caretTop + editor.cursorRectangle.height
     visible: active && editor.activeFocus && table.start !== undefined
-        && bottom >= viewport.contentY && top <= viewport.contentY + viewport.height
+        && caretBottom >= viewport.contentY && caretTop <= viewport.contentY + viewport.height
     x: Math.max(0, Math.min(editor.x + editor.cursorRectangle.x - width / 2, viewport.width - width))
-    y: top - height - ui.gap6 >= viewport.contentY ? top - height - ui.gap6 : bottom + ui.gap6
+    y: caretTop - height - ui.gap6 >= viewport.contentY ? caretTop - height - ui.gap6 : caretBottom + ui.gap6
     z: 5
     radius: height / 2
     color: ui.floating
