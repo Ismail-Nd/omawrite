@@ -28,6 +28,7 @@
 #include "cli.h"
 
 #include "backend.h"
+#include "themestore.h"
 #include "blockdecorations.h"
 #include "tableeditor.h"
 #include "embedlayout.h"
@@ -4697,6 +4698,95 @@ private slots:
                  QStringLiteral("b(c)"));
         QCOMPARE(MarkdownHighlighter::linkUrlAt(QStringLiteral("[a](b) and (c)"), 1),
                  QStringLiteral("b"));
+    }
+
+    void followsOmarchyAcrossPresetChanges() {
+        ScopedTheme theme("mode = \"dark\"\nbackground = \"#112233\"\n");
+        QVERIFY(theme.ok);
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui/appearance"); });
+        Backend backend;
+        ThemeStore prefs;
+        prefs.setSource(&backend);
+        QCOMPARE(prefs.colors().value("background").toString(), "#112233");
+        const auto file = theme.home.filePath(".local/state/omarchy/current/theme/colors.toml");
+        writeFile(file, "mode = \"light\"\nbackground = \"#fafafa\"\n");
+        QTRY_COMPARE(prefs.colors().value("background").toString(), "#fafafa");
+        QVERIFY(!prefs.dark());
+        for (const auto &preset : prefs.presets().mid(1)) {
+            prefs.set("preset", preset);
+            prefs.set("mode", "light");
+            const auto paper = prefs.colors().value("background").toString();
+            QVERIFY(paper != "#fafafa");
+            prefs.set("mode", "dark");
+            QVERIFY(prefs.dark());
+            QVERIFY(prefs.colors().value("background").toString() != paper);
+        }
+        prefs.set("mode", "system");
+        QVERIFY(!prefs.dark());
+        writeFile(file, "mode = \"dark\"\nbackground = \"#202124\"\n");
+        QTRY_VERIFY(prefs.dark());
+        QVERIFY(prefs.colors().value("background").toString() != "#202124");
+        prefs.set("preset", "system");
+        QCOMPARE(prefs.colors().value("background").toString(), "#202124");
+    }
+
+    void remembersAppearanceWithoutZoomingTheDocument() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Note.md"), "# Note\n");
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui"); });
+        QSettings().setValue("ui/keyOverrides", QStringLiteral(R"({"appearance":["Ctrl+9"]})"));
+        {
+            NotesWindow notes(dir.path());
+            QVERIFY(notes.ok);
+            notes.keepUiState = true;
+            auto *ui = notes.window->findChild<QObject *>("uiTokens");
+            auto *prefs = notes.window->findChild<ThemeStore *>();
+            QVERIFY(ui && prefs && notes.pane());
+            const auto fontSize = notes.pane()->property("editorFontPixelSize").toInt();
+            QVERIFY(fontSize > 0);
+            const auto body = ui->property("body").toInt();
+            QTest::keyClick(notes.window, Qt::Key_9, Qt::ControlModifier);
+            QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "themePreset"));
+            prefs->set("preset", "paper");
+            prefs->set("mode", "light");
+            QCOMPARE(notes.window->property("pageColor").value<QColor>(), QColor("#fbf6e9"));
+            prefs->set("interfaceSize", 130);
+            QVERIFY(ui->property("body").toInt() > body);
+            QCOMPARE(notes.pane()->property("editorFontPixelSize").toInt(), fontSize);
+            prefs->set("transparency", 100);
+            QCOMPARE(notes.window->color().alpha(), 0);
+            QCOMPARE(ui->property("islandFill").value<QColor>().alpha(), 255);
+            QVERIFY(ui->property("sidebarFill").value<QColor>().alpha() < 255);
+            prefs->set("transparency", 60);
+            prefs->set("grain", true);
+            prefs->set("sidebarStyle", "aurora");
+            prefs->set("swatch", 2);
+            prefs->set("hue", 180);
+            prefs->set("saturation", 50);
+            prefs->set("lightness", 90);
+            QCOMPARE(notes.window->property("pageColor").value<QColor>().name(), QColor::fromHslF(.5, .5, .9).name());
+            QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+        }
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *prefs = notes.window->findChild<ThemeStore *>();
+        QVERIFY(prefs);
+        QCOMPARE(prefs->preset(), "paper");
+        QCOMPARE(prefs->mode(), "light");
+        QCOMPARE(prefs->interfaceSize(), 130);
+        QCOMPARE(notes.window->color().alpha(), 102);
+        QVERIFY(prefs->grain());
+        QCOMPARE(prefs->sidebarStyle(), "aurora");
+        QCOMPARE(prefs->swatch(), 2);
+        QCOMPARE(prefs->hue(), 180);
+        QCOMPARE(prefs->saturation(), 50);
+        QCOMPARE(prefs->lightness(), 90);
+        prefs->restoreDefaults();
+        QCOMPARE(prefs->preset(), "system");
+        QCOMPARE(prefs->interfaceSize(), 100);
+        QCOMPARE(notes.window->color().alpha(), 255);
+        QCOMPARE(notes.window->property("pageColor").value<QColor>(), QColor(notes.backend.themeBackground()));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     void reportsThemeChangesOnlyWhenTheyHappen() {
