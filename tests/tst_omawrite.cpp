@@ -1963,6 +1963,48 @@ private slots:
         backend.discardRecovery();
     }
 
+    void opensFiltersAndNavigatesGraph() {
+        QTemporaryDir dir;
+        const auto a = dir.filePath("Alder.md"), b = dir.filePath("Birch.md");
+        writeFile(a, "See [[Birch]]");
+        writeFile(b, "---\ncover: preset:ember\n---\nForest");
+        writeFile(dir.filePath("Cedar.md"), "Lone tree");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(a));
+        auto *ws = workspaceOf(notes);
+        const int before = ws->rowCount();
+        QTest::keyClick(notes.window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(notes.window->property("graphActive").toBool());
+        auto *graph = findInWindow<GraphItem *>(notes.window, "globalGraph");
+        QVERIFY(graph);
+        QTRY_COMPARE(graph->count(), 3);
+        QCOMPARE(graph->property("currentPath").toString(), a);
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_COMPARE(notes.window->activeFocusItem()->objectName(), "graphSearchInput");
+        typeInto(notes.window, "file:Birch");
+        QTRY_COMPARE(graph->count(), 1);
+        auto click = [&](Qt::KeyboardModifiers modifiers) {
+            QTest::mouseClick(notes.window, Qt::LeftButton, modifiers,
+                              graph->mapToScene(graph->nodePosition(0)).toPoint());
+        };
+        click(Qt::NoModifier);
+        QTRY_COMPARE(notes.currentPath(), b);
+        QCOMPARE(ws->rowCount(), before + 2);
+        QTest::keyClick(notes.window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(graph->isVisible());
+        QCOMPARE(ws->rowCount(), before + 2);
+        click(Qt::ControlModifier);
+        QTRY_COMPARE(notes.currentPath(), b);
+        QCOMPARE(ws->rowCount(), before + 3);
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "showPanelTab", Q_ARG(QVariant, "info")));
+        QTRY_VERIFY(findInWindow<GraphItem *>(notes.window, "localGraph"));
+        auto *local = findInWindow<GraphItem *>(notes.window, "localGraph");
+        QTRY_COMPARE(local->count(), 2);
+        QCOMPARE(local->property("currentPath").toString(), b);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void settlesGraphLayoutAndPreservesPins() {
         GraphData graph;
         for (int i = 0; i < 48; ++i) {
