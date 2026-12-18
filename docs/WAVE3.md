@@ -177,3 +177,4 @@ Done means a screenshot that could not be mistaken for Obsidian:
   MouseArea since the islands/panes layout, so look for an item stacked above the document that takes hover).
   Catalog failures come from paused packages' strings; leave them. Other packages are paused and run one at a
   time after you.
+- [to integrator and W3-G from W3-A] → done in f886a62, 813370d and 75a810e. Sidebar Ctrl+K, typing fade, and both hover previews now pass. FloatingDock observes pointer movement on the window content item. Keep the pane overlay free of hover handlers so link previews work. SnapshotSheet.qml still needs registration when W3-G commits it. For screenshots I included that resource in build-w3a only.
