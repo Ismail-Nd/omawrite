@@ -48,8 +48,8 @@ Popup {
     focus: true
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    width: Math.min(ui.s(720), containerWidth - ui.s(48))
-    height: Math.min(ui.s(560), containerHeight - ui.s(48))
+    width: Math.min(ui.s(page === "appearance" ? 820 : 720), containerWidth - ui.s(48))
+    height: Math.min(ui.s(page === "appearance" ? 780 : 560), containerHeight - ui.s(48))
     x: Math.round((containerWidth - width) / 2)
     y: Math.round((containerHeight - height) / 2)
     onClosed: stopRecording()
@@ -319,6 +319,25 @@ Popup {
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     horizontalAlignment: Text.AlignLeft
+                }
+                AbstractButton {
+                    id: restore
+                    objectName: "restoreAppearance"
+                    visible: sheet.page === "appearance"
+                    text: qsTr("Restore defaults")
+                    padding: sheet.ui.gap6
+                    onClicked: sheet.appearance.restoreDefaults()
+                    background: Rectangle {
+                        radius: height / 2
+                        color: restore.hovered ? sheet.ui.hoverStrong : "transparent"
+                        border.color: restore.visualFocus ? sheet.ui.accent : "transparent"
+                    }
+                    contentItem: Text {
+                        text: restore.text
+                        color: sheet.ui.muted
+                        font.family: sheet.ui.uiFont
+                        font.pixelSize: sheet.ui.small
+                    }
                 }
                 IconButton {
                     objectName: "closeSettings"
@@ -614,107 +633,402 @@ Popup {
         }
     }
 
-    // ---- Appearance (read-only: the theme decides) -----------------------------
-    Component {
-        id: appearancePage
-        PageColumn {
+    // ---- Appearance -------------------------------------------------------
+    readonly property var appearance: ui.appearance
+
+    component AppearanceGroup: Rectangle {
+        default property alias rows: groupRows.data
+        Layout.fillWidth: true
+        implicitHeight: groupRows.implicitHeight + 2
+        radius: sheet.ui.islandRadius
+        border.color: sheet.ui.outline
+        color: sheet.ui.stripe
+        ColumnLayout {
+            id: groupRows
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: sheet.ui.gap16
+            y: 1
+            spacing: 0
+        }
+    }
+
+    component GroupTitle: Text {
+        Layout.leftMargin: sheet.ui.gap16
+        Layout.topMargin: sheet.ui.gap12
+        Layout.bottomMargin: sheet.ui.gap8
+        font.family: sheet.ui.uiFont
+        font.pixelSize: sheet.ui.body
+        font.weight: Font.Medium
+        color: sheet.ui.text
+    }
+
+    component AppearanceSlider: SettingsRow {
+        id: row
+        required property string setting
+        property int minimum: 0
+        property int maximum: 100
+        property int increment: 1
+        property string suffix: "%"
+        ui: sheet.ui
+        Row {
+            spacing: sheet.ui.gap8
+            Slider {
+                id: slider
+                objectName: "appearance:" + row.setting
+                Accessible.name: row.label
+                width: Math.min(sheet.ui.s(188), row.width * .37)
+                height: sheet.ui.rowHeight
+                padding: 0
+                from: row.minimum
+                to: row.maximum
+                stepSize: row.increment
+                snapMode: Slider.SnapAlways
+                value: sheet.appearance[row.setting]
+                onMoved: sheet.appearance.set(row.setting, Math.round(value))
+                background: Rectangle {
+                    x: slider.handle.width / 2
+                    width: slider.width - slider.handle.width
+                    y: Math.round((slider.height - height) / 2)
+                    height: sheet.ui.gap4
+                    radius: height / 2
+                    color: sheet.ui.pressed
+                    Rectangle {
+                        width: parent.width * slider.position
+                        height: parent.height
+                        radius: parent.radius
+                        color: sheet.ui.accent
+                    }
+                }
+                handle: Rectangle {
+                    x: slider.visualPosition * (slider.width - width)
+                    y: (slider.height - height) / 2
+                    width: sheet.ui.s(15)
+                    height: width
+                    radius: width / 2
+                    color: sheet.ui.dark ? "#ffffff" : sheet.ui.accent
+                    border.width: slider.visualFocus ? 2 : 1
+                    border.color: slider.visualFocus ? sheet.ui.text : sheet.ui.outline
+                }
+            }
             Text {
-                Layout.fillWidth: true
-                Layout.topMargin: sheet.ui.gap8
-                Layout.bottomMargin: sheet.ui.gap8
-                text: qsTr("Omawrite follows your Omarchy theme and changes with it. Pick a theme from the Omarchy menu.")
+                anchors.verticalCenter: parent.verticalCenter
+                width: sheet.ui.s(38)
+                text: sheet.appearance[row.setting] + row.suffix
+                horizontalAlignment: Text.AlignRight
                 color: sheet.ui.muted
                 font.family: sheet.ui.uiFont
                 font.pixelSize: sheet.ui.small
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignLeft
+                font.features: sheet.ui.tabularNumbers
             }
-            // A small preview of the theme: the page, ink, accent and palette.
-            Rectangle {
-                objectName: "themePreview"
-                Layout.fillWidth: true
-                Layout.preferredHeight: sheet.ui.s(96)
-                Layout.bottomMargin: sheet.ui.gap8
-                radius: sheet.ui.radiusCard
-                color: sheet.ui.background
-                border.color: sheet.ui.outline
-                Column {
-                    anchors.fill: parent
-                    anchors.margins: sheet.ui.gap16
-                    spacing: sheet.ui.gap6
-                    Text {
-                        text: qsTr("Roadmap")
-                        color: sheet.ui.text
-                        font.family: sheet.store.editorFont
-                        font.pixelSize: sheet.ui.s(18)
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        text: qsTr("Links back to <font color=\"%1\">Field notes</font>.").arg(sheet.ui.accent)
-                        textFormat: Text.StyledText
-                        color: sheet.ui.text
-                        font.family: sheet.store.editorFont
-                        font.pixelSize: sheet.ui.s(13)
-                    }
-                    Row {
-                        spacing: sheet.ui.gap4
-                        Repeater {
-                            model: {
-                                const colors = typeof backend !== "undefined" && backend.themeColors ? backend.themeColors : ({});
-                                return ["color1", "color2", "color3", "color4", "color5", "color6"]
-                                    .map(function(k) { return colors[k]; }).filter(function(c) { return !!c; });
+        }
+    }
+
+    Component {
+        id: appearancePage
+        PageColumn {
+            id: look
+            readonly property var prefs: sheet.appearance
+            readonly property bool system: prefs.preset === "system"
+            // A tabbed-to control stays in view on short windows and at high zoom.
+            Connections {
+                target: look.Window.window
+                function onActiveFocusItemChanged() {
+                    const item = look.Window.window.activeFocusItem;
+                    let ancestor = item;
+                    while (ancestor && ancestor !== look.contentItem) ancestor = ancestor.parent;
+                    if (!ancestor) return;
+                    const y = item.mapToItem(look.contentItem, 0, 0).y;
+                    if (y < look.contentY) look.contentY = Math.max(0, y - sheet.ui.gap12);
+                    else if (y + item.height > look.contentY + look.height)
+                        look.contentY = Math.min(look.contentHeight - look.height,
+                                                 y + item.height + sheet.ui.gap12 - look.height);
+                }
+            }
+            GroupTitle { text: qsTr("Theme") }
+            AppearanceGroup {
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Color preset")
+                    description: look.system ? qsTr("Follows your Omarchy theme.") : ""
+                    ComboBox {
+                        id: presets
+                        objectName: "themePreset"
+                        Accessible.name: qsTr("Color preset")
+                        width: sheet.ui.s(172)
+                        height: sheet.ui.rowHeight
+                        model: look.prefs.presets
+                        currentIndex: model.indexOf(look.prefs.preset)
+                        onActivated: function(index) { look.prefs.set("preset", model[index]); }
+                        function title(name) {
+                            return name === "system" ? qsTr("System (Omarchy)") :
+                                   name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+                        }
+                        background: Rectangle {
+                            color: presets.hovered ? sheet.ui.hoverStrong : sheet.ui.rest
+                            radius: height / 2
+                            border.width: presets.visualFocus ? 1 : 0
+                            border.color: sheet.ui.accent
+                        }
+                        indicator: OutlineIcon {
+                            name: "chevron-down"
+                            color: sheet.ui.muted
+                            x: presets.width - width - sheet.ui.gap8
+                            y: (presets.height - height) / 2
+                            width: sheet.ui.iconSize
+                            height: width
+                        }
+                        contentItem: Row {
+                            spacing: sheet.ui.gap8
+                            leftPadding: sheet.ui.gap4
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: sheet.ui.small
+                                height: width
+                                radius: width / 2
+                                color: look.prefs.accents[0]
                             }
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: sheet.ui.s(14); height: width; radius: width / 2
-                                color: modelData
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: presets.title(look.prefs.preset)
+                                color: sheet.ui.text
+                                font.family: sheet.ui.uiFont
+                                font.pixelSize: sheet.ui.small
+                            }
+                        }
+                        delegate: ItemDelegate {
+                            id: presetRow
+                            required property string modelData
+                            required property int index
+                            width: presets.width
+                            height: sheet.ui.rowHeight
+                            highlighted: presets.highlightedIndex === index
+                            background: Rectangle {
+                                radius: sheet.ui.gap6
+                                color: presetRow.highlighted ? sheet.ui.hoverStrong : "transparent"
+                            }
+                            contentItem: Text {
+                                text: presets.title(presetRow.modelData)
+                                color: presetRow.index === presets.currentIndex ? sheet.ui.accent : sheet.ui.text
+                                font.family: sheet.ui.uiFont
+                                font.pixelSize: sheet.ui.small
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                    }
+                }
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Mode")
+                    description: look.system ? qsTr("Choose a built-in preset to change the mode.")
+                                             : qsTr("System follows the desktop.")
+                    SettingsSegmented {
+                        ui: sheet.ui
+                        objectName: "themeMode"
+                        enabled: !look.system
+                        opacity: enabled ? 1 : .55
+                        options: [{value: "system", label: qsTr("System")}, {value: "dark", label: qsTr("Dark")},
+                                  {value: "light", label: qsTr("Light")}]
+                        value: look.system ? "system" : look.prefs.mode
+                        onPicked: function(v) { look.prefs.set("mode", v); }
+                    }
+                }
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Accent")
+                    description: qsTr("Links, selection and controls.")
+                    Row {
+                        Repeater {
+                            model: 7
+                            delegate: AbstractButton {
+                                id: swatch
+                                required property int index
+                                objectName: "swatch:" + index
+                                readonly property color shade: look.prefs.accents[index]
+                                readonly property bool chosen: look.prefs.swatch === index
+                                width: sheet.ui.s(28)
+                                height: width
+                                Accessible.name: index ? shade.toString() : qsTr("Theme accent")
+                                Accessible.checked: chosen
+                                ToolTip.text: Accessible.name
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 400
+                                onClicked: look.prefs.set("swatch", index)
+                                contentItem: Item {}
+                                background: Rectangle {
+                                    anchors.centerIn: parent
+                                    width: sheet.ui.s(24)
+                                    height: width
+                                    radius: width / 2
+                                    color: "transparent"
+                                    border.width: swatch.chosen || swatch.hovered || swatch.visualFocus ? 1 : 0
+                                    border.color: swatch.visualFocus ? sheet.ui.text : swatch.shade
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: sheet.ui.s(18)
+                                        height: width
+                                        radius: width / 2
+                                        color: swatch.shade
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            visible: swatch.chosen
+                                            color: sheet.ui.accentForeground
+                                            width: sheet.ui.gap6
+                                            height: width
+                                            radius: width / 2
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            SettingsRow {
-                ui: sheet.ui
-                label: qsTr("Light or dark")
-                description: qsTr("Comes from the theme.")
-                Text {
-                    text: sheet.ui.dark ? qsTr("Dark") : qsTr("Light")
-                    color: sheet.ui.muted
-                    font.family: sheet.ui.uiFont
-                    font.pixelSize: sheet.ui.small
-                }
-            }
-            SettingsRow {
-                ui: sheet.ui
-                label: qsTr("Accent")
-                description: qsTr("The theme's accent marks links, the caret and focus.")
-                Row {
+
+            GroupTitle { text: qsTr("Sidebar style") }
+            AppearanceGroup {
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: sheet.ui.gap12
+                    Layout.bottomMargin: sheet.ui.gap12
                     spacing: sheet.ui.gap8
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: sheet.ui.s(16); height: width; radius: width / 2
-                        color: sheet.ui.accent
-                        border.color: sheet.ui.outline
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: sheet.ui.accent.toString().toUpperCase()
-                        color: sheet.ui.muted
-                        font.family: sheet.ui.uiFont
-                        font.pixelSize: sheet.ui.small
+                    Repeater {
+                        model: ["classic", "nightly", "daylight", "aurora", "liftoff"]
+                        delegate: AbstractButton {
+                            id: option
+                            required property string modelData
+                            objectName: "sidebarStyle:" + modelData
+                            readonly property bool chosen: look.prefs.sidebarStyle === modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: sheet.ui.s(76)
+                            text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                            Accessible.checked: chosen
+                            onClicked: look.prefs.set("sidebarStyle", modelData)
+                            contentItem: Column {
+                                spacing: sheet.ui.gap6
+                                Rectangle {
+                                    id: sample
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(parent.width, sheet.ui.s(82))
+                                    height: sheet.ui.s(54)
+                                    color: sheet.ui.islandFill
+                                    radius: sheet.ui.gap8
+                                    SidebarArt {
+                                        anchors.fill: parent
+                                        ui: sheet.ui
+                                        style: option.modelData
+                                        preview: true
+                                        corner: sample.radius
+                                    }
+                                    Column {
+                                        x: parent.width * .1
+                                        y: parent.height * .23
+                                        width: parent.width * .8
+                                        spacing: sheet.ui.gap4
+                                        Repeater {
+                                            model: [1, .58, .4, .52]
+                                            Rectangle {
+                                                required property int index
+                                                required property real modelData
+                                                width: parent.width * modelData
+                                                height: index === 0 ? sheet.ui.gap6 : sheet.ui.s(3)
+                                                radius: height / 2
+                                                color: sheet.ui.ink(index === 0 ? .17 : .34)
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: "transparent"
+                                        border.width: option.visualFocus ? 2 : 1
+                                        border.color: option.visualFocus ? sheet.ui.text : option.chosen ? sheet.ui.accent
+                                                      : option.hovered ? sheet.ui.icon : sheet.ui.outline
+                                    }
+                                }
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    text: option.text
+                                    horizontalAlignment: Text.AlignHCenter
+                                    font.family: sheet.ui.uiFont
+                                    font.pixelSize: sheet.ui.small
+                                    color: option.chosen ? sheet.ui.accent : sheet.ui.muted
+                                }
+                            }
+                        }
                     }
                 }
             }
-            SettingsRow {
-                ui: sheet.ui
-                label: qsTr("Interface text")
-                description: qsTr("Follows the desktop's text size, set with omarchy display text size.")
-                Text {
-                    text: Math.round(sheet.ui.textScale * 100) + "%"
-                    color: sheet.ui.muted
-                    font.family: sheet.ui.uiFont
-                    font.pixelSize: sheet.ui.small
-                    font.features: sheet.ui.tabularNumbers
+            GroupTitle { text: qsTr("Desk and islands") }
+            AppearanceGroup {
+                AppearanceSlider { label: qsTr("Hue"); setting: "hue"; maximum: 360; suffix: "°" }
+                AppearanceSlider {
+                    label: qsTr("Saturation")
+                    description: qsTr("Set to zero for a neutral background.")
+                    setting: "saturation"
+                }
+                AppearanceSlider {
+                    label: qsTr("Lightness")
+                    setting: "lightness"
+                    minimum: sheet.ui.dark ? 0 : 80
+                    maximum: sheet.ui.dark ? 22 : 100
+                }
+                AppearanceSlider { label: qsTr("Window transparency"); setting: "transparency" }
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Desk grain")
+                    SettingsSwitch {
+                        ui: sheet.ui
+                        objectName: "deskGrain"
+                        checked: look.prefs.grain
+                        Accessible.name: qsTr("Desk grain")
+                        onToggled: function(on) { look.prefs.set("grain", on); }
+                    }
+                }
+            }
+            GroupTitle { text: qsTr("Interface") }
+            AppearanceGroup {
+                Layout.bottomMargin: sheet.ui.gap16
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Interface text size")
+                    description: qsTr("Document text stays the same size.")
+                    Row {
+                        spacing: sheet.ui.gap4
+                        Repeater {
+                            model: [-1, 0, 1]
+                            delegate: AbstractButton {
+                                id: step
+                                required property int modelData
+                                objectName: "interfaceSize:" + modelData
+                                width: sheet.ui.s(modelData ? 28 : 56)
+                                height: sheet.ui.rowHeight
+                                enabled: modelData === 0 || (modelData > 0 ? look.prefs.interfaceSize < 140
+                                                                           : look.prefs.interfaceSize > 85)
+                                Accessible.name: modelData === 0 ? qsTr("Reset interface text size") :
+                                                 modelData > 0 ? qsTr("Increase interface text size") : qsTr("Decrease interface text size")
+                                ToolTip.text: Accessible.name
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 400
+                                onClicked: look.prefs.set("interfaceSize", modelData ? look.prefs.interfaceSize + modelData * 5 : 100)
+                                background: Rectangle {
+                                    radius: height / 2
+                                    color: step.hovered ? sheet.ui.hoverStrong : sheet.ui.rest
+                                    border.color: step.visualFocus ? sheet.ui.accent : "transparent"
+                                }
+                                contentItem: Text {
+                                    text: step.modelData === 0 ? look.prefs.interfaceSize + "%" : step.modelData > 0 ? "+" : "−"
+                                    font.family: sheet.ui.uiFont
+                                    font.pixelSize: step.modelData === 0 ? sheet.ui.small : sheet.ui.title
+                                    color: step.enabled ? sheet.ui.text : sheet.ui.disabled
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
