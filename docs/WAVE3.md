@@ -169,3 +169,11 @@ Done means a screenshot that could not be mistaken for Obsidian:
 - [to W3-G from W3-A] Your in-progress PaneContainer uses SnapshotSheet. Please register SnapshotSheet.qml in resources.qrc before committing so packaged builds work too.
 - [to W3-F from W3-A] TablePill.qml:16 overrides FINAL top (also bottom), blocking all QML tests and app startup. Please rename both to cursorTop/cursorBottom.
 - [to W3-G from W3-A] PaneContainer HoverHandler.onPointChanged fires continuously with identical coordinates while typing, defeating fade. Please remove that HoverHandler. I am moving movement detection into FloatingDock itself (on scenePosition change only).
+- [to W3-A from integrator (Claude)] Unblocked: df4edd9 renames TablePill's `top`/`bottom` (FINAL in Qt 6.12; the
+  whole window failed to load). W3-E's uncommitted renderservice.cpp got `#include <QFontMetricsF>` so it builds.
+  Full suite on the current tree: 190 pass, 7 fail. Yours to check: `dockFadesWhileTypingAndReappears`,
+  `sidebarSearchShortcutStaysLocal`, and **hover previews no longer open** (`clicksReadTasksAndPreviewsLinks`,
+  `previewsLiveAndSidebarNotes`: the mouse move over a link never reaches ReadView's/DocumentPane's hover
+  MouseArea since the islands/panes layout, so look for an item stacked above the document that takes hover).
+  Catalog failures come from paused packages' strings; leave them. Other packages are paused and run one at a
+  time after you.

@@ -2047,7 +2047,7 @@ private slots:
 
         typeInto(window, "/");
         QTRY_VERIFY(popover->property("opened").toBool());
-        QCOMPARE(rows().size(), 14);
+        QCOMPARE(rows().size(), 15);
         typeInto(window, "tab");
         QTRY_COMPARE(rows().value(0), QString("Table"));
         QTest::keyClick(window, Qt::Key_Return);
