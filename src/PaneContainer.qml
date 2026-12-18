@@ -119,7 +119,6 @@ Item {
             readonly property rect box: root.bounds(index)
             readonly property int row: root.panes[index] ? root.panes[index].active : -1
             x: box.x; y: box.y; width: box.width; height: box.height
-            HoverHandler { onPointChanged: dock.reveal() }
             FloatingDock {
                 id: dock
                 objectName: "statusBar"
