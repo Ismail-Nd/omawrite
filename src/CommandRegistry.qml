@@ -164,6 +164,7 @@ Item {
         { id: "insert-code", group: "insert", icon: "code", title: qsTr("Code block"), keys: [], owner: "registry", insert: true },
         { id: "insert-table", group: "insert", icon: "table", title: qsTr("Table"), keys: [], owner: "registry", insert: true },
         { id: "insert-divider", group: "insert", icon: "divider", title: qsTr("Divider"), keys: [], owner: "registry", insert: true },
+        { id: "insert-cover", group: "insert", icon: "image", title: qsTr("Add cover"), keys: [], owner: "registry", insert: true },
         { id: "insert-image", group: "insert", icon: "image", title: qsTr("Image"), keys: [], owner: "registry", insert: true },
         { id: "insert-template", group: "insert", icon: "file", title: qsTr("Insert template"), keys: [], owner: "registry", insert: true, enabled: hasFolder },
         { id: "new-template", group: "note", icon: "file-plus", title: qsTr("New note from template"), keys: [], owner: "registry",

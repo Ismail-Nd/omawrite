@@ -74,11 +74,20 @@ Flickable {
         else if (action.path) host.openAt(action.url, action.position)
     }
 
+    NoteCover {
+        id: readCover
+        pane: reader.pane
+        compact: reader.compact
+        width: reader.width
+        cover: compact ? Covers.indexed(reader.pane.library, reader.preview.url) : reader.pane.coverData
+        title: (compact ? decodeURIComponent(reader.preview.url.toString().split("/").pop())
+                        : reader.pane.backend.fileName).replace(/\.md$/i, "")
+    }
     Loader {
         id: properties
         x: body.x
         width: body.width
-        y: reader.inset
+        y: readCover.height > 0 ? readCover.height + reader.ui.gap12 : reader.inset
         active: !reader.compact && reader.pane.propertyRows.length > 0
         sourceComponent: PropertyChips { ui: reader.ui; pane: reader.pane }
     }
@@ -107,7 +116,7 @@ Flickable {
         width: Math.max(1, reader.compact ? reader.width - reader.inset * 2 - reader.ui.gap16
                                          : Math.min(reader.width, reader.pane.editorWidth))
         x: reader.compact ? reader.inset : Math.round((reader.width - width) / 2)
-        y: reader.inset + (properties.height > 0 ? properties.height + reader.ui.gap12 : 0)
+        y: properties.y + (properties.height > 0 ? properties.height + reader.ui.gap12 : 0)
         readOnly: true
         selectByMouse: !reader.compact
         activeFocusOnPress: !reader.compact

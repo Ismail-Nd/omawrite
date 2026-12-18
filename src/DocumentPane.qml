@@ -20,7 +20,9 @@ Item {
     readonly property int cursorLine: decorations.location.y
     readonly property int cursorColumn: decorations.location.x
     readonly property int selectedWordCount: editor.selectionStart === editor.selectionEnd ? 0 : decorations.words(editor.selectedText)
-    readonly property var propertyRows: propertyEditor.rows
+    readonly property string coverHeader: yaml.header
+    readonly property var coverData: Covers.parse(coverHeader)
+    readonly property var propertyRows: propertyEditor.rows.filter(row => !/^cover(?:-grain|-blur|-y)?$/i.test(row.key))
     readonly property int bodyStart: viewMode === "live" ? yaml.header.length : 0
     onBodyStartChanged: Qt.callLater(editor.skipHeader)
     function editProperty(anchor, key) { propertyEditor.showFor(anchor || chips.anchorFor(key), key); }
@@ -505,6 +507,7 @@ Item {
         { id: "bullet", group: qsTr("Lists"), title: qsTr("Bullet list"), detail: qsTr("A simple list"), icon: "list", keys: "bullet list unordered", line: "- " },
         { id: "numbered", group: qsTr("Lists"), title: qsTr("Numbered list"), detail: qsTr("A list in order"), icon: "list-numbered", keys: "numbered ordered list", line: "1. " },
         { id: "link", group: qsTr("Media"), title: qsTr("Link"), detail: qsTr("To a web page"), icon: "link", keys: "link url", inline: "link" },
+        { id: "cover", group: qsTr("Media"), title: qsTr("Add cover"), detail: qsTr("A gradient or image above the note"), icon: "image", keys: "cover gradient banner" },
         { id: "image", group: qsTr("Media"), title: qsTr("Image"), detail: qsTr("A picture from a file"), icon: "image", keys: "image picture", inline: "image" },
         { id: "code", group: qsTr("Advanced"), title: qsTr("Code block"), detail: qsTr("Code, kept as written"), icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
         { id: "table", group: qsTr("Advanced"), title: qsTr("Table"), detail: qsTr("Rows and columns"), icon: "table", keys: "table grid",
@@ -515,7 +518,7 @@ Item {
     ]
     // The Markdown a / row writes, for the popover's preview pane.
     function slashPreview(item) {
-        if (item.id === "template") return "";
+        if (item.id === "template" || item.id === "cover") return "";
         if (item.line !== undefined) return item.line + "…";
         if (item.block !== undefined) return item.block;
         if (item.inline === "link") return "[" + qsTr("link text") + "](https://)";
@@ -712,10 +715,14 @@ Item {
             const result = library.expandedTemplate(row.path, backend.fileName.replace(/\.md$/i, ""));
             if (result.text !== undefined)
                 EditorMutations.replaceRange(editor, start, templateEnd, result.text, result.cursor, result.cursor);
+        } else if (row.item.id === "cover") {
+            EditorMutations.replaceRange(editor, start, end, "");
+            liveCover.choose();
         } else insertSlashItem(row.item, start, end);
     }
 
     function insertSlashItem(item, start, end) {
+        if (item.id === "cover") { liveCover.choose(); return; }
         if (item.id === "template") { chooseTemplate(start, end, false); return; }
         const text = editor.getText(0, start);
         const lineStart = text.lastIndexOf("\n") + 1;
@@ -1286,6 +1293,15 @@ Item {
                 color: win.pageColor
                 MouseArea { anchors.fill: parent }
             }
+            NoteCover {
+                id: liveCover
+                pane: win
+                editable: true
+                cover: win.viewMode === "live" ? win.coverData : ({})
+                title: win.backend.fileName.replace(/\.md$/i, "")
+                width: editorFlick.width
+                z: 3
+            }
             PropertyChips {
                 id: chips
                 ui: win.ui
@@ -1293,7 +1309,7 @@ Item {
                 visible: win.viewMode === "live"
                 z: 3
                 x: editor.x
-                y: win.scaledSize(48)
+                y: liveCover.height > 0 ? liveCover.height + win.ui.gap12 : win.scaledSize(48)
                 width: editor.width
             }
 

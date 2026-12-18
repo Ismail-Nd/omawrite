@@ -41,6 +41,8 @@
         <file alias="OutlineIconButton.qml">OutlineIconButton.qml</file>
         <file>PillCard.qml</file>
         <file>ConnectionsStrip.qml</file>
+        <file>NoteCover.qml</file>
+        <file>CoverPicker.qml</file>
         <file>PropertyChips.qml</file>
         <file>PropertyEditor.qml</file>
         <file>ReadView.qml</file>
