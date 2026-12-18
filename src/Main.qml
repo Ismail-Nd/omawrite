@@ -17,6 +17,7 @@ ApplicationWindow {
     // The notes library, when the backend provides one: search, tags,
     // backlinks, pinned and recent notes. Everything works without it.
     readonly property var library: typeof notes !== "undefined" ? notes : null
+    readonly property alias paneContainer: documents
     readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
     readonly property color pageColor: theme.background
     readonly property color textColor: theme.foreground
@@ -25,7 +26,6 @@ ApplicationWindow {
     // left; focus mode always starts off, so the window never opens bare.
     property bool sidebarVisible: backend.uiState("sidebarVisible", true)
     property bool inspectorVisible: backend.uiState("inspectorVisible", false)
-    readonly property url sidebarArtSource: "SidebarArt.qml"
     property bool noteListVisible: backend.uiState("noteListVisible", false)
     onNoteListVisibleChanged: backend.setUiState("noteListVisible", noteListVisible)
     property bool focusMode: false
@@ -433,7 +433,7 @@ ApplicationWindow {
         }
     }
 
-    readonly property real documentCenter: body.x + centerColumn.x + centerColumn.width / 2
+    readonly property real documentCenter: body.x + documents.x + documents.width / 2
     readonly property real dockTop: height - (chromeHidden ? 0 : theme.islandGap + theme.gap16 + theme.dockHeight)
     StatsPopover {
         id: statsPopover
@@ -538,64 +538,12 @@ ApplicationWindow {
                 Layout.preferredWidth: window.listWidth
                 Layout.fillHeight: true
             }
-            Island {
-                id: centerColumn
-                objectName: "documentIsland"
+            PaneContainer {
+                id: documents
                 ui: theme
+                host: window
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: window.chromeHidden ? 0 : theme.islandRadius
-                border.width: window.chromeHidden ? 0 : 1
-                shadow: window.chromeHidden ? null : theme.shadowIsland
-                TabStrip {
-                    id: tabStrip
-                    objectName: "topBar"
-                    ui: theme
-                    host: window
-                    workspace: window.workspace
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                }
-                Item {
-                    id: documentStack
-                    anchors.fill: parent
-                    anchors.margins: parent.border.width
-                    anchors.topMargin: tabStrip.visible ? tabStrip.height : 0
-                    anchors.bottomMargin: window.chromeHidden ? 0 : theme.islandRadius
-                    Repeater {
-                        id: documents
-                        objectName: "documents"
-                        model: workspace
-                        delegate: DocumentPane {
-                            required property var document
-                            required property int index
-                            anchors.fill: parent
-                            backend: document
-                            hostWindow: window
-                            workspace: window.workspace
-                            ui: theme
-                            tabIndex: index
-                            chromeHidden: window.focusMode
-                            typewriter: window.typewriterMode || window.focusMode
-                            visible: workspace.activeIndex === index
-                            onCloseReady: window.finishTabClose(index)
-                        }
-                    }
-                }
-                FloatingDock {
-                    id: statusBar
-                    objectName: "statusBar"
-                    ui: theme
-                    host: window
-                    current: window.current
-                    pane: window.activePane
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: theme.gap16
-                }
-                HoverHandler { onPointChanged: statusBar.reveal() }
             }
             Item {
                 visible: window.panelShown && !window.panelFloats
@@ -629,16 +577,13 @@ ApplicationWindow {
             color: window.sidebarFloats ? theme.islandFill : theme.sidebarFill
             z: window.sidebarFloats || window.listOverlayOpen ? 11 : 0
             visible: window.sidebarShown
-            Loader {
-                id: sidebarArt
+            SidebarArt {
+                ui: theme
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.margins: 1
                 height: theme.barHeight + theme.fieldHeight + theme.viewTabsHeight
-                active: window.sidebarArtSource.toString() !== ""
-                source: window.sidebarArtSource
-                onLoaded: item.ui = theme
             }
             NotesSidebar {
                 id: sidebar
