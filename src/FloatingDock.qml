@@ -42,25 +42,18 @@ Item {
     // Qt resends hover events at a stationary pointer during text layout.
     // Only actual movement should interrupt the typing timeout.
     HoverHandler {
-        id: pointer
         parent: bar.host.contentItem
         blocking: false
         readonly property point cursor: point.scenePosition
-        onCursorChanged: bar.reveal()
-    }
-    property point typingOrigin
-    function reveal() {
-        if (pointer.cursor !== typingOrigin) typing.stop();
+        onCursorChanged: typing.stop()
     }
     onCurrentChanged: typing.stop()
     onViewModeChanged: typing.stop()
     Connections {
         target: bar.pane ? bar.pane.textEdit : null
         function onTextChanged() {
-            if (target.activeFocus && bar.visible && bar.current && bar.current.modified) {
-                bar.typingOrigin = pointer.cursor;
+            if (target.activeFocus && bar.visible && bar.current && bar.current.modified)
                 typing.restart();
-            }
         }
     }
 
